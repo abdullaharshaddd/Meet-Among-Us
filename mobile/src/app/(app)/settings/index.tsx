@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { View } from "react-native";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import Constants from "expo-constants";
 import Animated from "react-native-reanimated";
 import {
@@ -106,6 +106,12 @@ export default function SettingsScreen() {
           />
           {hasVoiceprint && <SettingsRow label="Delete voiceprint and re-enroll" tone="danger" onPress={() => setSheet("reenroll")} isLast />}
         </SettingsGroup>
+
+        {__DEV__ && (
+          <SettingsGroup title="Developer">
+            <SettingsRow label="Recording spike" onPress={() => router.push("/spike" as Href)} isLast />
+          </SettingsGroup>
+        )}
 
         <SettingsGroup title="Workspace">
           <SettingsRow label="Current workspace" value={workspace?.name ?? "None"} />

@@ -100,11 +100,11 @@ Settled. Each has a reason.
 | Decision | Why |
 |---|---|
 | **16 kHz mono 16-bit** | What Whisper and pyannote both want |
-| **Record WAV locally, upload as FLAC** | Lossless, roughly halves size. 2 hours of WAV is ~230 MB per phone; five phones would exhaust the free 10 GB in nine meetings. |
-| **30-second chunks, uploaded during the meeting** | A single 2-hour upload at the end will fail on Pakistani mobile data and lose the meeting |
+| **Record AAC locally, convert to FLAC on the server** | Android cannot record WAV or FLAC. 2 hours at 64 kbps is ~58 MB per phone, and the server converts to FLAC after upload. |
+| **30-second chunks, uploaded after the meeting** | A single 2-hour upload will fail on Pakistani mobile data and lose the meeting. Chunks upload after it ends (ADR-0032), so recording is the only job during the meeting. |
 | **Offline buffering with a durable retry queue** | Recording must survive the network dropping |
 | **Android foreground service, `microphone` type** | Required on Android 14+ for recording to survive screen lock or app switching. Cannot be retrofitted cheaply. |
-| **Sync beacon: linear chirp, 1–8 kHz, 3 s** | A clap is broadband but not unique, and room reverb smears it. A known chirp has near-ideal autocorrelation, so matched-filter correlation gives sample-accurate alignment. |
+| **Sync beacon: linear chirp, 1–5 kHz, 3 s** | A clap is broadband but not unique, and room reverb smears it. A known chirp has near-ideal autocorrelation, so matched-filter correlation gives sample-accurate alignment. |
 | **Chirp at start *and* end** | Phone clocks drift 10–100 ppm. Over an hour that's 36–360 ms of skew — enough to misattribute speech near the end. Two anchors let us solve drift as a linear term. |
 | **2-hour maximum meeting** | Storage math above |
 | **Host-controlled start, self-serve fallback** | The host's phone plays the chirp while all devices record it. Self-serve means everyone chirps at random times and the shared anchor is lost. Late joiners trigger a fresh chirp. |

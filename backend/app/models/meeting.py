@@ -26,6 +26,10 @@ from app.models import Base
 
 class MeetingStatus(str, enum.Enum):
     WAITING_FOR_AUDIO = "waiting_for_audio"
+    LOBBY = "lobby"
+    RECORDING = "recording"
+    UPLOADING = "uploading"
+    READY_FOR_ALIGNMENT = "ready_for_alignment"
     PROCESSING = "processing"
     DONE = "done"
     FAILED = "failed"

@@ -1,4 +1,9 @@
-# Handoff: recording and uploading a meeting (for Vaniya)
+# Handoff: single-file recording and upload (older design)
+
+> **Superseded for the app.** The recorder now works in a lobby with 30-second chunks uploaded after the meeting ends:
+> see docs/adr/0032, 0033 and 0034. These `/audio/*` endpoints still work and are used by
+> `scripts/attach_audio_to_meeting.py` until alignment can feed processing from the recorded chunks.
+
 
 You build two things on the mobile app: the **recorder screen** (microphone capture, timer, level meter, stop) and
 **uploading the recorded file, with retry**. Everything around them is built: creating the meeting, consent, the
@@ -36,7 +41,7 @@ Response `200`:
   "audio_key": "meetings/<meeting id>/<uuid>.m4a",
   "expires_in_seconds": 900,
   "max_bytes": 150000000,
-  "max_duration_sec": 1800
+  "max_duration_sec": 7200
 }
 ```
 
@@ -93,7 +98,7 @@ only need it if you want to show progress yourself.
 ## Limits
 
 - **Size:** `max_bytes` from step 1 (150 MB). A bigger file is refused at step 3 with `413` and removed.
-- **Length:** `max_duration_sec` (30 minutes). It is checked while processing, so the app cannot know in advance. A
+- **Length:** `max_duration_sec` (2 hours). It is checked while processing, so the app cannot know in advance. A
   longer recording ends as `failed` with a reason such as "This recording is 45 minutes long. The limit is 30
   minutes." **Stop the recorder at 30 minutes** (a warning at 28 is friendly) so this never happens.
 - **Formats:** m4a, flac, wav, webm, ogg.

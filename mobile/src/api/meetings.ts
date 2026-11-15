@@ -34,7 +34,7 @@ export function useMeeting(meetingId: string | undefined) {
     refetchInterval: (query) => {
       const status = query.state.data?.status;
 
-      if (status === "processing") return 3_000;
+      if (status === "processing" || status === "lobby" || status === "recording" || status === "uploading") return 3_000;
       if (status === "waiting_for_audio") return 6_000;
 
       return false;
@@ -167,6 +167,10 @@ export function useSetTaskDone() {
 // The words the app shows for each status, in one place.
 export const STATUS_LABEL: Record<MeetingStatus, string> = {
   waiting_for_audio: "Waiting for audio",
+  lobby: "Lobby open",
+  recording: "Recording",
+  uploading: "Uploading",
+  ready_for_alignment: "Ready for alignment",
   processing: "Processing",
   done: "Done",
   failed: "Failed",

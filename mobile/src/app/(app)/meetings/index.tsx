@@ -29,6 +29,10 @@ import { layout, radii, sizes, space } from "@/theme/tokens";
 
 const CARD_STATUS: Record<MeetingStatus, MeetingCardStatus> = {
   waiting_for_audio: "upcoming",
+  lobby: "upcoming",
+  recording: "live",
+  uploading: "processing",
+  ready_for_alignment: "processing",
   processing: "processing",
   done: "ready",
   failed: "failed",

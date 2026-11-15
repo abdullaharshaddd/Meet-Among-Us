@@ -4,8 +4,10 @@ class AppError(Exception):
 
     status_code: int = 500
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, extra: dict | None = None) -> None:
         self.message = message
+        # Extra fields for the app to read next to "detail", for example the chunk numbers that are missing.
+        self.extra = extra or {}
         super().__init__(message)
 
 
@@ -239,3 +241,29 @@ class ReauthenticationFailedError(AppError):
     it as an expired session."""
 
     status_code = 403
+
+
+class EnrollmentRequiredError(AppError):
+    """Joining or hosting a recording needs a finished voiceprint, so the speaker can be named later."""
+
+    status_code = 409
+
+
+class WrongMeetingStateError(AppError):
+    """The meeting is not in the state this step needs, for example joining after recording began."""
+
+    status_code = 409
+
+
+class ChunksMissingError(AppError):
+    """The phone says it is done, but the server does not have every chunk. extra["missing"] lists them."""
+
+    status_code = 409
+
+
+class CannotSkipHostError(AppError):
+    status_code = 409
+
+
+class ParticipantNotFoundError(AppError):
+    status_code = 404

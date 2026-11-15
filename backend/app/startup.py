@@ -3,6 +3,11 @@
 import asyncio
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import text
 
 from app.core import ml_client
 from app.core.db import session_scope
@@ -15,10 +20,47 @@ logger = logging.getLogger("app.startup")
 PURGE_EVERY_SECONDS = 60 * 60
 
 
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
 def run_startup_checks() -> None:
+    check_database_is_migrated()
     check_ml_service_version()
     recover_interrupted_meetings()
     purge_expired_refresh_tokens()
+
+
+def latest_migration() -> str:
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+
+    return ScriptDirectory.from_config(config).get_current_head()
+
+
+def applied_migration() -> str | None:
+    with session_scope() as db:
+        return db.execute(text("select version_num from alembic_version")).scalar()
+
+
+def check_database_is_migrated() -> None:
+    """A database one migration behind makes the first request that touches a new table fail with a plain 500,
+    which a browser reports as "Failed to fetch". Saying so at startup saves a long search."""
+    try:
+        applied = applied_migration()
+    except Exception:  # noqa: BLE001 - no alembic_version table or no connection: the other checks will complain too
+        logger.exception("Could not read which database migration is applied")
+
+        return
+
+    latest = latest_migration()
+
+    if applied != latest:
+        logger.warning(
+            "DATABASE IS BEHIND: it is at migration %s, this code needs %s. Requests that use the newer tables will "
+            "fail with a 500. Apply it with: cd backend && uv run alembic upgrade head",
+            applied,
+            latest,
+        )
 
 
 def check_ml_service_version() -> None:

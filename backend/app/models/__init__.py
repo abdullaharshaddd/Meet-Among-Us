@@ -24,3 +24,4 @@ from app.models.meeting_result import (  # noqa: E402,F401
     Decision,
     ActionItem,
 )
+from app.models.recording import RecordingTrack, AudioChunk, BeaconPlay  # noqa: E402,F401

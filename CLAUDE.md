@@ -36,9 +36,9 @@ Do not revisit these without being asked. They are settled.
 | Auth | Own JWT (access + refresh) **and** Google Sign-In. Google client ID reused later for Calendar OAuth. |
 | Repo | Monorepo: `/mobile`, `/backend`, `/ml`, `/docs`, `/scripts` |
 | Speaker embeddings | SpeechBrain ECAPA-TDNN (`speechbrain/spkrec-ecapa-voxceleb`), CPU-only. No GPU needed this milestone. |
-| Audio | Record 16 kHz mono 16-bit WAV locally → transcode to **FLAC** for upload |
-| Chunking | 30-second chunks, uploaded during the meeting, not one file at the end |
-| Sync beacon | Linear chirp 1–8 kHz, 3.0 s, played at meeting **start and end**, matched-filter cross-correlation |
+| Audio | Record 16 kHz mono 64 kbps AAC (ADTS) locally — Android cannot record WAV or FLAC. The server converts to **FLAC** after upload. See docs/adr/0033-chunk-format-and-gaps.md. |
+| Chunking | 30-second chunks saved locally during the meeting, uploaded **after** it ends through a persistent retry queue. See docs/adr/0032-upload-after-meeting.md. |
+| Sync beacon | Linear chirp 1–5 kHz (AAC at 64 kbps cuts the top end), 3.0 s, played at meeting **start and end**, plus a manual replay by the host. Matched-filter cross-correlation. See docs/adr/0034-lobby-and-begin-flow.md. |
 | Max meeting | 2 hours hard cap |
 | Roles | `owner` / `admin` / `member`, plus a per-member `can_create_projects` grant |
 

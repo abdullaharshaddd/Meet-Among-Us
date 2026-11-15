@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # Meeting recordings. The size limit is checked when the app confirms the upload, the duration
     # limit when the audio is decoded during processing.
     meeting_audio_max_bytes: int = 150_000_000
-    meeting_max_duration_sec: int = 1800
+    meeting_max_duration_sec: int = 7200
     # A transcript longer than this is summarized in parts. Groq's free tier takes about 8,000 tokens
     # a minute, and Urdu text costs roughly one token per two characters.
     summary_part_max_chars: int = 6000

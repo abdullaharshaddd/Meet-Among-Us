@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core import security, storage
 from app.core.exceptions import AccountOwnsSharedWorkspacesError, InvalidCredentialsError, ReauthenticationFailedError
 from app.models.user import User
-from app.repositories import account_repository, workspace_member_repository
+from app.repositories import account_repository, recording_repository, workspace_member_repository
 from app.schemas.account import DeleteAccountRequest, DeletionPreviewResponse, OwnedWorkspaceResponse
 from app.services import auth_service
 
@@ -68,6 +68,8 @@ def delete_account(db: Session, user: User, request: DeleteAccountRequest) -> No
         meeting_ids += account_repository.meeting_ids_in_workspace(db, workspace_id)
         account_repository.delete_workspace_with_everything(db, workspace_id)
 
+    # Their recordings go with them, so the files are removed from storage below.
+    track_meeting_ids = recording_repository.delete_tracks_for_user(db, user_id)
     account_repository.anonymise_in_meetings(db, user_id)
     account_repository.delete_invites_for(db, user_id)
     account_repository.delete_memberships(db, user_id)
@@ -78,16 +80,21 @@ def delete_account(db: Session, user: User, request: DeleteAccountRequest) -> No
 
     # Storage last: if the database step failed above, nothing was lost. A failure here only leaves orphaned
     # files, which cost space, not privacy-critical rows, and are logged.
-    _delete_files(user_id, workspace_ids, meeting_ids, enrollment_keys)
+    _delete_files(user_id, workspace_ids, meeting_ids, enrollment_keys, track_meeting_ids)
 
 
-def _delete_files(user_id: UUID, workspace_ids: list[UUID], meeting_ids: list[UUID], enrollment_keys: list[str]) -> None:
+def _delete_files(
+    user_id: UUID, workspace_ids: list[UUID], meeting_ids: list[UUID], enrollment_keys: list[str], track_meeting_ids: list[UUID]
+) -> None:
     try:
         storage.delete_objects(enrollment_keys)
         storage.delete_prefix(f"enrollment/{user_id}/")
 
         for meeting_id in meeting_ids:
             storage.delete_prefix(f"meetings/{meeting_id}/")
+
+        for meeting_id in track_meeting_ids:
+            storage.delete_prefix(f"meetings/{meeting_id}/{user_id}/")
 
         for workspace_id in workspace_ids:
             storage.delete_prefix(f"workspace-clips/{workspace_id}/")

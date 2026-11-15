@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Clipboard from "expo-clipboard";
+import * as Device from "expo-device";
 import {
   useAddAttendee,
   useMeeting,
@@ -14,6 +15,7 @@ import {
   type MeetingDetail,
   type Segment,
 } from "@/api/meetings";
+import { useJoinMeeting, useStartMeeting } from "@/api/recording";
 import { useMembers } from "@/api/workspaces";
 import {
   Badge,
@@ -33,6 +35,7 @@ import {
   useToast,
   type TranscriptSpeaker,
 } from "@/components/ui";
+import { useEnrollmentGate } from "@/hooks/useEnrollmentGate";
 import { RenameSpeakerSheet, type RenameChoice } from "@/features/meetings/RenameSpeakerSheet";
 import { formatWhen } from "@/lib/format";
 import { useTheme } from "@/theme/ThemeProvider";
@@ -84,6 +87,9 @@ export default function MeetingDetailScreen() {
   const retry = useRetryMeeting(id);
   const renameSpeaker = useRenameSpeaker(id);
   const setTaskDone = useSetTaskDone();
+  const startMeeting = useStartMeeting(id);
+  const joinMeeting = useJoinMeeting(id);
+  const { isEnrolled } = useEnrollmentGate();
 
   const scroller = useRef<ScrollView>(null);
   const contentTop = useRef(0);
@@ -130,6 +136,14 @@ export default function MeetingDetailScreen() {
 
     setGuestDraft("");
   };
+
+  const openLive = () => router.push({ pathname: "/(app)/live/[id]", params: { id } });
+
+  const startTheMeeting = () =>
+    startMeeting.mutate(undefined, { onSuccess: openLive, onError: (error) => toast.show(error.message) });
+
+  const joinTheMeeting = () =>
+    joinMeeting.mutate(Device.modelName ?? null, { onSuccess: openLive, onError: (error) => toast.show(error.message) });
 
   const jumpToTurn = (turn: number) => {
     setTab("transcript");
@@ -264,8 +278,69 @@ export default function MeetingDetailScreen() {
             <Button label="Review and agree" onPress={() => router.push({ pathname: "/(app)/meetings/[id]/consent", params: { id } })} />
           )}
           {meeting.is_host && (
-            <Button label="Record the meeting" variant="signal" disabled={!meeting.consent_ready} onPress={() => router.push({ pathname: "/(app)/live/[id]", params: { id } })} />
+            <Button label="Record the meeting" variant="signal" disabled={!meeting.consent_ready} loading={startMeeting.isPending} onPress={startTheMeeting} />
           )}
+        </Card>
+      );
+    }
+
+    if (meeting.status === "lobby") {
+      return (
+        <Card style={{ gap: space.md }}>
+          <Badge label="Lobby open" variant="outline" />
+          <Text variant="callout" tone="secondary">
+            {meeting.is_host
+              ? "People are joining. Begin recording when everyone is here."
+              : "The host has opened the lobby. Join so your phone records the meeting too."}
+          </Text>
+          {meeting.is_host ? (
+            <Button label="Open the lobby" variant="signal" onPress={openLive} />
+          ) : isEnrolled ? (
+            <Button label="Join the meeting" variant="signal" loading={joinMeeting.isPending} onPress={joinTheMeeting} />
+          ) : (
+            <>
+              <Button label="Join the meeting" variant="signal" disabled />
+              <Text variant="caption" tone="secondary">
+                You need to finish voice enrollment before you can join, so your voice can be named in the transcript.
+              </Text>
+              <Button label="Finish voice enrollment" variant="secondary" onPress={() => router.push("/(app)/enroll")} />
+            </>
+          )}
+        </Card>
+      );
+    }
+
+    if (meeting.status === "recording") {
+      return (
+        <Card style={{ gap: space.md }}>
+          <Badge label="Recording" variant="danger" />
+          <Text variant="callout" tone="secondary">
+            The meeting is being recorded. Joining closed when the host began.
+          </Text>
+          <Button label="Back to the recording" variant="signal" onPress={openLive} />
+        </Card>
+      );
+    }
+
+    if (meeting.status === "uploading") {
+      return (
+        <Card style={{ gap: space.md }}>
+          <Badge label="Uploading" variant="warning" />
+          <Text variant="callout" tone="secondary">
+            The meeting has ended. Each phone is sending its recording. Open the upload to check or resume yours.
+          </Text>
+          <Button label="Open the upload" onPress={openLive} />
+        </Card>
+      );
+    }
+
+    if (meeting.status === "ready_for_alignment") {
+      return (
+        <Card style={{ gap: space.md }}>
+          <Badge label="Ready for alignment" variant="success" />
+          <Text variant="callout" tone="secondary">
+            Every recording has arrived. Lining the phones up and writing the transcript come next.
+          </Text>
         </Card>
       );
     }

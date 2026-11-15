@@ -47,6 +47,14 @@ def _reset_rate_limits() -> None:
 _engine = create_engine(TEST_DATABASE_URL) if TEST_DATABASE_URL else None
 
 
+def _add_new_meeting_statuses() -> None:
+    # create_all never changes an enum that already exists, so a test database made before the recorder
+    # needs the new values added. ADD VALUE cannot run inside a transaction, hence AUTOCOMMIT.
+    with _engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        for value in ("lobby", "recording", "uploading", "ready_for_alignment"):
+            connection.execute(text(f"ALTER TYPE meeting_status ADD VALUE IF NOT EXISTS '{value}'"))
+
+
 @pytest.fixture()
 def db() -> Session:
     if _engine is None:
@@ -59,6 +67,7 @@ def db() -> Session:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
     Base.metadata.create_all(_engine)
+    _add_new_meeting_statuses()
     connection = _engine.connect()
     transaction = connection.begin()
     # join_transaction_mode="create_savepoint": application code (repositories) calls

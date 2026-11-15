@@ -73,7 +73,7 @@ def _require_workspace_members(db: Session, workspace_id: UUID, user_ids: set[UU
 
 def _require_editable(meeting: Meeting) -> None:
     if not meeting_view.is_editable(meeting):
-        raise MeetingLockedError("This meeting is processing or finished, so it can no longer be changed.")
+        raise MeetingLockedError("This meeting has started recording or is finished, so it can no longer be changed.")
 
 
 def create_meeting(db: Session, user: User, workspace_id: UUID, request: CreateMeetingRequest) -> MeetingDetailResponse:
@@ -223,7 +223,7 @@ def set_consent(
     return meeting_view.build_detail(db, meeting, user.id)
 
 
-def _require_consent(db: Session, meeting: Meeting) -> None:
+def require_consent(db: Session, meeting: Meeting) -> None:
     attendees = meeting_repository.list_attendees(db, meeting.id)
     waiting = meeting_view.waiting_for_consent(attendees, meeting_repository.list_consents(db, meeting.id))
 
@@ -240,7 +240,7 @@ def request_audio_upload(
     meeting = permissions.require_meeting_host(db, meeting_id, user.id)
     _require_editable(meeting)
     # Nothing is recorded or stored for a meeting until everyone in it has agreed, so this comes first.
-    _require_consent(db, meeting)
+    require_consent(db, meeting)
     previous = meeting_repository.get_audio(db, meeting.id)
     audio_key =f"meetings/{meeting.id}/{uuid4()}.{audio_format.value}"
 
@@ -276,7 +276,7 @@ def confirm_audio_uploaded(db: Session, user: User, meeting_id: UUID) -> tuple[M
     if meeting.status in (MeetingStatus.PROCESSING, MeetingStatus.DONE):
         return meeting_view.build_status(db, meeting), False
 
-    _require_consent(db, meeting)
+    require_consent(db, meeting)
     audio = meeting_repository.get_audio(db, meeting.id)
 
     if audio is None:
@@ -313,7 +313,7 @@ def retry_processing(db: Session, user: User, meeting_id: UUID) -> tuple[Meeting
     if audio is None or audio.uploaded_at is None:
         raise AudioNotUploadedError("There is no uploaded audio to process.")
 
-    _require_consent(db, meeting)
+    require_consent(db, meeting)
     _start_processing(meeting)
     db.commit()
 

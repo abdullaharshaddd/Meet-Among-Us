@@ -16,6 +16,7 @@ from app.routers.enrollment import router as enrollment_router
 from app.routers.invites import invites_router, workspace_invites_router
 from app.routers.join_page import router as join_page_router
 from app.routers.meetings import router as meetings_router
+from app.routers.recording import router as recording_router
 from app.routers.workspaces import router as workspaces_router
 from app.schemas.health import HealthResponse
 from app.startup import keep_purging_expired_tokens, run_startup_checks
@@ -33,13 +34,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="AI Meeting Intelligence Agent", lifespan=lifespan)
 
+ALLOWED_ORIGINS = ["*"]
+
 # Expo web runs on a different origin (localhost:8081) than the API
 # (localhost:8001), so the browser blocks the request without this.
 # allow_origins=["*"] is dev-only — tighten to the real mobile/web origin(s)
 # before shipping.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -53,6 +56,7 @@ app.include_router(workspace_invites_router)
 app.include_router(invites_router)
 app.include_router(join_page_router)
 app.include_router(meetings_router)
+app.include_router(recording_router)
 
 if settings.dev_tools_enabled:
     # /dev/enroll only exists on a developer's own machine — see
@@ -71,7 +75,24 @@ def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     # Single translation point from typed domain exceptions to HTTP — see
     # CLAUDE.md's "Errors: raise typed domain exceptions, translate to HTTP in one
     # exception handler." Routers and services never build an HTTPException by hand.
-    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, **exc.extra})
+
+
+@app.exception_handler(Exception)
+def unexpected_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    # An unhandled error is answered outside CORSMiddleware, so without these headers a browser hides it behind
+    # "Failed to fetch". The traceback is still logged by the server. The message gives no detail on purpose.
+    origin = request.headers.get("origin")
+    headers = {}
+
+    if origin and ("*" in ALLOWED_ORIGINS or origin in ALLOWED_ORIGINS):
+        headers = {"access-control-allow-origin": origin, "access-control-allow-credentials": "true", "vary": "Origin"}
+
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Something went wrong on the server. Try again, and tell a developer if it keeps happening."},
+        headers=headers,
+    )
 
 
 @app.get("/health", response_model=HealthResponse)
