@@ -1,3 +1,4 @@
+import time
 import uuid
 
 import pytest
@@ -167,6 +168,9 @@ def _signup(client: TestClient, email: str) -> dict:
 
 def test_refresh_rotates_and_returns_new_tokens(client: TestClient) -> None:
     original = _signup(client, f"{uuid.uuid4()}@example.com")
+    # Access tokens carry whole-second timestamps and nothing random, so two issued in the same second are
+    # identical. A real refresh is never that quick; a fast test database made this test flaky.
+    time.sleep(1.1)
 
     response = client.post("/auth/refresh", json={"refresh_token": original["refresh_token"]})
 
