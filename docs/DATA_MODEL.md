@@ -376,7 +376,7 @@ Otherwise "owner not identified" or "speaker not identified". Any attendee may m
 | `consent_records` | Kept, because they belong to the attendee row. The record that the person agreed stays with the meeting |
 
 ### Indexes
-`meetings (workspace_id, created_at)`, `meetings (project_id, created_at)`, `projects (workspace_id)`, `project_members (user_id)`, `project_members (project_id)`, `meeting_attendees (user_id)`, `transcript_segments (meeting_id, position)` unique.
+`meetings (workspace_id, created_at)`, `meetings (project_id, created_at)`, `projects (workspace_id)`, `project_members (user_id)`, `project_members (project_id)`, `beacon_plays (meeting_id)`, `meeting_attendees (user_id)`, `transcript_segments (meeting_id, position)` unique.
 The migration also declares `ix_workspace_members_user_id` and `ix_invites_workspace_id_email` in the models, which already
 existed in the database, so `alembic check` is clean.
 
@@ -405,3 +405,11 @@ Listed here only so nobody accidentally reuses these names for something else.
 11. A guest has no account and no voiceprint. "Unknown Speaker N" and "Unclear" are labels, never attendees. A
     `former_member` attendee is neither a guest nor an account.
 12. Only members who are attendees are passed to speaker matching as `participant_user_ids`.
+
+### What deleting a project or a meeting touches (ADR-0036)
+`DELETE /projects/{id}` (owner/admin, project archived first) and `DELETE /meetings/{id}` (host or owner/admin) are refused
+with 409 while a meeting is recording, uploading, ready for alignment or processing. Otherwise the rows are deleted and
+committed first: a project takes its meetings, attendees, consent, tracks, chunks, beacon plays, results and
+`project_members` with it (ON DELETE CASCADE). Then the R2 prefix is removed (`workspaces/{w}/projects/{p}/` or
+`.../meetings/{m}/`), plus every key saved on the rows and the old `meetings/{m}/` prefix. If R2 fails, the rows stay
+deleted and the leftover prefix is logged ("R2 leftover").
