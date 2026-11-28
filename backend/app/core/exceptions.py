@@ -267,3 +267,34 @@ class CannotSkipHostError(AppError):
 
 class ParticipantNotFoundError(AppError):
     status_code = 404
+
+
+class ProjectNotFoundError(AppError):
+    """Also raised when the project exists but the caller cannot see it, so a response never confirms that
+    someone else's project id is real."""
+
+    status_code = 404
+
+
+class ProjectNameTakenError(AppError):
+    status_code = 409
+
+
+class ProjectArchivedError(AppError):
+    """New meetings and new recordings are blocked in an archived project. Everything already there stays."""
+
+    status_code = 409
+
+
+class ProjectMemberNotFoundError(AppError):
+    status_code = 404
+
+
+class InvalidProjectMemberError(AppError):
+    """The person is not a member of the project's workspace."""
+
+    status_code = 422
+
+
+class DuplicateProjectMemberError(AppError):
+    status_code = 409
