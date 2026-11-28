@@ -1,10 +1,11 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.models.meeting import Meeting
+from app.models.meeting import Meeting, MeetingAudio, MeetingStatus
+from app.models.recording import AudioChunk, RecordingTrack
 from app.models.project import Project, ProjectMember, ProjectRole
 from app.models.user import User
 
@@ -123,3 +124,45 @@ def delete_member(db: Session, member: ProjectMember) -> None:
     db.delete(member)
     db.flush()
 
+
+
+# Statuses in which files are still arriving or being read, so nothing may be deleted underneath them.
+BUSY_STATUSES = (
+    MeetingStatus.RECORDING,
+    MeetingStatus.UPLOADING,
+    MeetingStatus.READY_FOR_ALIGNMENT,
+    MeetingStatus.PROCESSING,
+)
+
+
+def count_busy_meetings(db: Session, project_id: UUID) -> int:
+    return db.execute(
+        select(func.count(Meeting.id)).where(Meeting.project_id == project_id, Meeting.status.in_(BUSY_STATUSES))
+    ).scalar_one()
+
+
+def meeting_ids(db: Session, project_id: UUID) -> list[UUID]:
+    return list(db.scalars(select(Meeting.id).where(Meeting.project_id == project_id)))
+
+
+def stored_audio_keys(db: Session, project_id: UUID) -> list[str]:
+    """Every key saved on the project's rows. Read from the rows, because some may still be on the layout from
+    before projects, outside the project's own prefix."""
+    chunks = db.scalars(
+        select(AudioChunk.audio_key)
+        .join(RecordingTrack, RecordingTrack.id == AudioChunk.track_id)
+        .join(Meeting, Meeting.id == RecordingTrack.meeting_id)
+        .where(Meeting.project_id == project_id)
+    )
+    audio = db.scalars(
+        select(MeetingAudio.audio_key).join(Meeting, Meeting.id == MeetingAudio.meeting_id).where(Meeting.project_id == project_id)
+    )
+
+    return [*chunks, *audio]
+
+
+def delete_with_everything(db: Session, project: Project) -> None:
+    """The foreign keys' ON DELETE CASCADE remove the meetings, attendees, tracks, chunks, beacon plays, results
+    and project members with the project."""
+    db.execute(delete(Project).where(Project.id == project.id))
+    db.flush()

@@ -6,11 +6,14 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core import storage_keys
 from app.core.exceptions import (
     DuplicateProjectMemberError,
     InvalidProjectMemberError,
+    MeetingBusyError,
     ProjectMemberNotFoundError,
     ProjectNameTakenError,
+    ProjectNotArchivedError,
 )
 from app.models.project import Project, ProjectRole
 from app.models.user import User
@@ -24,7 +27,7 @@ from app.schemas.project import (
     UpdateProjectMemberRequest,
     UpdateProjectRequest,
 )
-from app.services import permissions
+from app.services import permissions, storage_cleanup
 
 
 def _clean_name(raw: str) -> str:
@@ -160,6 +163,29 @@ def unarchive_project(db: Session, user: User, project_id: UUID) -> ProjectRespo
     db.commit()
 
     return _responses(db, user, [project])[0]
+
+
+def delete_project(db: Session, user: User, project_id: UUID) -> None:
+    """Owner or admin only, and only once archived. Rows go first and are committed; the files follow and a
+    failure there is logged, never raised (ADR-0036)."""
+    project, _ = permissions.require_project_admin(db, project_id, user.id)
+
+    if project.archived_at is None:
+        raise ProjectNotArchivedError("Archive the project before deleting it.")
+
+    if project_repository.count_busy_meetings(db, project.id) > 0:
+        raise MeetingBusyError("A meeting in this project is still being recorded or processed.")
+
+    workspace_id = project.workspace_id
+    old_prefixes = [storage_keys.old_meeting_prefix(meeting_id) for meeting_id in project_repository.meeting_ids(db, project.id)]
+    stored_keys = project_repository.stored_audio_keys(db, project.id)
+
+    project_repository.delete_with_everything(db, project)
+    db.commit()
+
+    storage_cleanup.remove(
+        keys=stored_keys, prefixes=[storage_keys.project_prefix(workspace_id, project_id), *old_prefixes]
+    )
 
 
 # --- members ---------------------------------------------------------------------------------------

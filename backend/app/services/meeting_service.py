@@ -20,6 +20,7 @@ from app.core.exceptions import (
     ConsentMissingError,
     DuplicateAttendeeError,
     InvalidAttendeeError,
+    MeetingBusyError,
     MeetingLockedError,
     MeetingNotFoundError,
     NothingToRetryError,
@@ -46,7 +47,7 @@ from app.schemas.meeting import (
     RenameSpeakerRequest,
     TaskResponse,
 )
-from app.services import meeting_view, permissions
+from app.services import meeting_view, permissions, storage_cleanup
 from app.services.enrollment_service import CONTENT_TYPES, UPLOAD_URL_EXPIRES_IN_SECONDS
 
 _NOTICE_PATH = Path(__file__).resolve().parent.parent / "content" / "consent_notice.json"
@@ -170,6 +171,25 @@ def list_project_meetings(db: Session, user: User, project_id: UUID) -> list[Mee
     project, _ = permissions.require_project_access(db, project_id, user.id)
 
     return [_list_item(*row) for row in meeting_repository.list_for_project(db, project.id)]
+
+
+def delete_meeting(db: Session, user: User, meeting_id: UUID) -> None:
+    """The host or a workspace owner/admin. Rows first, then the files; a storage failure is logged (ADR-0036)."""
+    meeting = permissions.require_meeting_host_or_admin(db, meeting_id, user.id)
+
+    if meeting.status in project_repository.BUSY_STATUSES:
+        raise MeetingBusyError("This meeting is being recorded or processed. Delete it once it has finished.")
+
+    workspace_id, project_id = meeting.workspace_id, meeting.project_id
+    stored_keys = meeting_repository.stored_audio_keys(db, meeting_id)
+
+    meeting_repository.delete(db, meeting)
+    db.commit()
+
+    storage_cleanup.remove(
+        keys=stored_keys,
+        prefixes=[storage_keys.meeting_prefix(workspace_id, project_id, meeting_id), storage_keys.old_meeting_prefix(meeting_id)],
+    )
 
 
 def get_meeting(db: Session, user: User, meeting_id: UUID) -> MeetingDetailResponse:

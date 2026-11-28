@@ -13,6 +13,7 @@ from app.models.meeting import (
     MeetingAudio,
     MeetingStatus,
 )
+from app.models.recording import AudioChunk, RecordingTrack
 from app.models.user import User
 from app.repositories import project_repository
 
@@ -42,7 +43,9 @@ def _list(db: Session, *conditions) -> list[tuple[Meeting, int, str | None]]:
         select(Meeting, attendee_count, User.display_name)
         .outerjoin(User, User.id == Meeting.host_user_id)
         .where(*conditions)
-        .order_by(Meeting.created_at.desc())
+        # now() is the transaction start, so meetings made in one transaction tie on created_at. Ids are UUIDv7,
+        # which sort by creation time, so they break the tie the right way round.
+        .order_by(Meeting.created_at.desc(), Meeting.id.desc())
     ).all()
 
     return [(meeting, count, host_name) for meeting, count, host_name in rows]
@@ -163,3 +166,20 @@ def save_audio_request(
 
 def list_processing(db: Session) -> list[Meeting]:
     return list(db.scalars(select(Meeting).where(Meeting.status == MeetingStatus.PROCESSING)))
+
+
+def stored_audio_keys(db: Session, meeting_id: UUID) -> list[str]:
+    chunks = db.scalars(
+        select(AudioChunk.audio_key)
+        .join(RecordingTrack, RecordingTrack.id == AudioChunk.track_id)
+        .where(RecordingTrack.meeting_id == meeting_id)
+    )
+    audio = db.scalars(select(MeetingAudio.audio_key).where(MeetingAudio.meeting_id == meeting_id))
+
+    return [*chunks, *audio]
+
+
+def delete(db: Session, meeting: Meeting) -> None:
+    """Attendees, consent, tracks, chunks, beacon plays and results go with it (ON DELETE CASCADE)."""
+    db.delete(meeting)
+    db.flush()

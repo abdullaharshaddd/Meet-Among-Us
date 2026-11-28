@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db, session_scope
@@ -68,6 +68,15 @@ def get_meeting(
     meeting_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> MeetingDetailResponse:
     return meeting_service.get_meeting(db, user, meeting_id)
+
+
+@router.delete("/meetings/{meeting_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_meeting(
+    meeting_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> Response:
+    meeting_service.delete_meeting(db, user, meeting_id)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/meetings/{meeting_id}/status", response_model=MeetingStatusResponse)

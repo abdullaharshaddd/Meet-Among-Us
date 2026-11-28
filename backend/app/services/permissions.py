@@ -178,6 +178,16 @@ def require_meeting_host(db: Session, meeting_id: UUID, user_id: UUID) -> Meetin
     return meeting
 
 
+def require_meeting_host_or_admin(db: Session, meeting_id: UUID, user_id: UUID) -> Meeting:
+    """The host, or a workspace owner or admin. A project lead who is not the host cannot."""
+    meeting, access = _meeting_with_access(db, meeting_id, user_id)
+
+    if meeting.host_user_id != user_id and not access.is_workspace_admin:
+        raise PermissionDeniedError("Only the host or a workspace admin can delete this meeting.")
+
+    return meeting
+
+
 def require_can_remove(actor: WorkspaceMember, target: WorkspaceMember) -> None:
     """The owner can remove anyone but themselves. An admin can remove plain members. Nobody else removes anyone.
     Leaving is a different case, handled by the caller: a person may always remove themselves, except the owner."""

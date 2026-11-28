@@ -298,3 +298,15 @@ class InvalidProjectMemberError(AppError):
 
 class DuplicateProjectMemberError(AppError):
     status_code = 409
+
+
+class ProjectNotArchivedError(AppError):
+    """A project must be archived before it can be deleted, so a delete is never one click away from a live project."""
+
+    status_code = 409
+
+
+class MeetingBusyError(AppError):
+    """A meeting that is being recorded, uploaded or processed cannot be deleted: files are still arriving."""
+
+    status_code = 409

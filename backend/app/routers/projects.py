@@ -71,6 +71,15 @@ def unarchive_project(
     return project_service.unarchive_project(db, user, project_id)
 
 
+@router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_project(
+    project_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> Response:
+    project_service.delete_project(db, user, project_id)
+
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # --- members -----------------------------------------------------------------------------------
 
 
