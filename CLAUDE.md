@@ -40,7 +40,7 @@ Do not revisit these without being asked. They are settled.
 | Chunking | 30-second chunks saved locally during the meeting, uploaded **after** it ends through a persistent retry queue. See docs/adr/0032-upload-after-meeting.md. |
 | Sync beacon | Linear chirp 1–5 kHz (AAC at 64 kbps cuts the top end), 3.0 s, played at meeting **start and end**, plus a manual replay by the host. Matched-filter cross-correlation. See docs/adr/0034-lobby-and-begin-flow.md. |
 | Max meeting | 2 hours hard cap |
-| Roles | `owner` / `admin` / `member`, plus a per-member `can_create_projects` grant |
+| Roles | Workspace: `owner` / `admin` / `member`. Project: `lead` / `member` (ADR-0035). The old `can_create_projects` grant is deprecated and unused. |
 
 ---
 

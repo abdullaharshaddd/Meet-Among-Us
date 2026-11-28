@@ -84,7 +84,7 @@ Kept so centroids can be recomputed if the model changes.
 | `workspace_id` | uuid | FK |
 | `user_id` | uuid | FK |
 | `role` | enum | `owner` / `admin` / `member` |
-| `can_create_projects` | bool | default false; implicitly true for owner/admin |
+| `can_create_projects` | bool | **Deprecated, unused** (ADR-0035). Only owners and admins create projects. Column kept, no longer read for decisions |
 | `joined_at` | timestamptz | |
 
 Unique on `(workspace_id, user_id)`.
@@ -98,9 +98,9 @@ docs/adr/0016-two-workspace-join-mechanisms.md.
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid | PK |
-| `scope` | enum | `workspace` / `project` — `project` reserved for Phase 5, unused now |
+| `scope` | enum | `workspace` / `project` — `project` still unused: project membership is managed after joining the workspace |
 | `workspace_id` | uuid | FK |
-| `project_id` | uuid | nullable, required when scope=`project` |
+| `project_id` | uuid | nullable, FK → projects, on delete cascade. Required when scope=`project` |
 | `email` | citext | NOT NULL — every invite is targeted now |
 | `token` | text | unique, 32-byte urlsafe. Used in the emailed link. |
 | `invited_by_user_id` | uuid | FK |
@@ -113,28 +113,37 @@ docs/adr/0016-two-workspace-join-mechanisms.md.
 | `created_at` | timestamptz | |
 
 ### `projects`
-*Not built. Decision of 2026-11-13: no projects this round, meetings belong to the workspace. A later migration adds `projects` and a nullable `meetings.project_id`.*
+Built by migration `d7f3b2a91c54`. See docs/adr/0035-projects-and-project-membership.md.
 
-A "meeting project" — a scoped container. Members only see meetings in projects they belong to.
+A scoped container for meetings. Owners and admins see every project in their workspace; everyone else sees only
+the projects they are a member of.
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid | PK |
-| `workspace_id` | uuid | FK |
-| `name` | text | |
+| `workspace_id` | uuid | FK → workspaces, on delete cascade, not null |
+| `name` | citext | unique within a workspace, archived projects included |
 | `description` | text | nullable |
-| `join_code` | text | unique, 8 chars, project-specific |
-| `created_by_user_id` | uuid | FK |
-| `created_at`, `deleted_at` | timestamptz | |
+| `created_by` | uuid | nullable, FK → users, on delete set null |
+| `created_at` | timestamptz | |
+| `archived_at` | timestamptz | nullable. Archived: no new meetings or recordings, everything else unchanged |
+
+Also unique on `(id, workspace_id)`, the target of the composite foreign keys below.
 
 ### `project_members`
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid | PK |
-| `project_id` | uuid | FK |
-| `user_id` | uuid | FK |
+| `project_id` | uuid | FK `(project_id, workspace_id)` → projects, on delete cascade |
+| `workspace_id` | uuid | FK `(workspace_id, user_id)` → workspace_members, on delete cascade |
+| `user_id` | uuid | |
 | `role` | enum | `lead` / `member` |
-| `joined_at` | timestamptz | |
+| `added_by` | uuid | nullable, FK → users, on delete set null |
+| `added_at` | timestamptz | |
+
+Unique on `(project_id, user_id)`. The two composite keys make the database refuse someone who is not in the
+project's workspace, and remove their project memberships when they leave the workspace. Owners and admins
+need no row.
 
 ### `recording_tracks`
 *Approved 2026-11-13 (ADR-0032, 0033, 0034). Migration not written yet.*
@@ -182,7 +191,7 @@ track only hold the first two.
 | `id` | uuid | PK |
 | `track_id` | uuid | FK → recording_tracks, on delete cascade |
 | `sequence` | int | 0-based, gapless |
-| `audio_key` | text | R2 object key: `meetings/{meeting_id}/{user_id}/chunk_{sequence}.aac` |
+| `audio_key` | text | The full R2 key, always saved whole and never rebuilt from ids: `workspaces/{workspace_id}/projects/{project_id}/meetings/{meeting_id}/raw/{user_id}/chunk_{sequence:05d}.aac`. Rows from before projects still hold `meetings/{meeting_id}/{user_id}/chunk_{sequence}.aac` until `scripts/move_audio_to_project_layout.py` runs |
 | `duration_sec` | float | ~30, counted from AAC frames on the phone |
 | `recorded_started_at` | timestamptz | device clock when the chunk began. Diagnostics only |
 | `size_bytes` | bigint | |
@@ -199,10 +208,10 @@ login token, never from the request body.
 Built by migration `5b9ad24f5c5e`. Approved 2026-11-13.
 
 Decisions behind this design:
-- **No projects this round.** Meetings belong to a workspace. `projects`, `project_members` and a nullable
-  `meetings.project_id` come later in their own migration.
-- **Who sees a meeting:** the host and the attendees only. Everyone else in the workspace, including admins and the
-  owner, gets 404. Other workspaces always get 404.
+- **Meetings belong to a project** (migration `d7f3b2a91c54`, ADR-0035). `workspace_id` stays for fast checks, and a
+  composite foreign key keeps the project in the same workspace.
+- **Who sees a meeting:** everyone who can see its project: its members, and the workspace owner and admins. Everyone
+  else gets 404, as do other workspaces. Joining and recording are limited to the meeting's attendees.
 - **A rename is a mapping row** (`speaker_renames`), not a per-segment field. An Unknown Speaker number is one voice for the
   whole meeting, so one row fixes every segment and can be undone without rewriting segments.
 - **Consent hangs off the attendee row** (`consent_records.attendee_id`), so there is one place to anonymise when an
@@ -216,6 +225,7 @@ Decisions behind this design:
 |---|---|---|
 | `id` | uuid | PK |
 | `workspace_id` | uuid | FK → workspaces, on delete cascade |
+| `project_id` | uuid | not null. Composite FK `(project_id, workspace_id)` → projects `(id, workspace_id)`, on delete cascade |
 | `title` | text | |
 | `host_user_id` | uuid | FK → users, nullable, on delete set null. Null means the host deleted their account ("Former member") |
 | `status` | enum | `waiting_for_audio` / `lobby` / `recording` / `uploading` / `ready_for_alignment` / `processing` / `done` / `failed`. The four recorder values are approved (ADR-0034), not yet migrated |
@@ -270,7 +280,7 @@ One uploaded file per meeting. Kept for the dev script (`attach_audio_to_meeting
 |---|---|---|
 | `id` | uuid | PK |
 | `meeting_id` | uuid | FK → meetings, on delete cascade, unique |
-| `audio_key` | text | R2 object key, under `meetings/{meeting_id}/` |
+| `audio_key` | text | R2 object key: `workspaces/{w}/projects/{p}/meetings/{m}/legacy/{uuid}.{fmt}` (older rows: `meetings/{meeting_id}/{uuid}.{fmt}`) |
 | `audio_format` | enum | `flac` / `wav` / `m4a` / `webm` / `ogg` |
 | `size_bytes` | bigint | nullable, filled when the upload is confirmed |
 | `duration_sec` | float | nullable, filled by processing. Over 1800 s fails the meeting with a readable reason |
@@ -359,14 +369,14 @@ Otherwise "owner not identified" or "speaker not identified". Any attendee may m
 |---|---|
 | `users`, `voiceprints`, `enrollment_samples`, `refresh_tokens` | Deleted, with the enrollment audio in R2 |
 | `invites` they sent | All deleted (pending or not, since `invited_by_user_id` cannot stay empty). `accepted_by_user_id` is set to null |
-| `workspace_members` | Their rows are deleted |
+| `workspace_members` | Their rows are deleted, and `project_members` rows follow through the composite foreign key |
 | Workspaces they own | Sole member: the workspace goes, with its meetings, audio in R2 and everything under them (cascade). Otherwise deletion is blocked until ownership is transferred |
 | `meetings.host_user_id`, `transcript_segments.speaker_user_id`, `speaker_renames.renamed_by_user_id`, `consent_records.recorded_by_user_id`, `action_items.done_by_user_id` | Set to null |
 | `meeting_attendees` | `user_id` set to null and `former_member` set to true, so transcripts, attendee lists and task owners read "Former member" |
 | `consent_records` | Kept, because they belong to the attendee row. The record that the person agreed stays with the meeting |
 
 ### Indexes
-`meetings (workspace_id, created_at)`, `meeting_attendees (user_id)`, `transcript_segments (meeting_id, position)` unique.
+`meetings (workspace_id, created_at)`, `meetings (project_id, created_at)`, `projects (workspace_id)`, `project_members (user_id)`, `project_members (project_id)`, `meeting_attendees (user_id)`, `transcript_segments (meeting_id, position)` unique.
 The migration also declares `ix_workspace_members_user_id` and `ix_invites_workspace_id_email` in the models, which already
 existed in the database, so `alembic check` is clean.
 

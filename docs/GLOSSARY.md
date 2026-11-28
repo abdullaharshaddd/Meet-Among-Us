@@ -182,3 +182,7 @@ Plain-English definitions, added the first time each term is used in code.
 - **Beacon device** — the host's phone, the one that plays the chirp.
 - **Lobby** — the waiting state after the host starts a meeting and before recording begins, where attendees join.
 - **Skipped participant** — a joined person the host gave up waiting for because their phone never finished uploading.
+
+- **Project** — a group of meetings inside a workspace, with its own list of members; people who are not in it cannot see it.
+- **Project lead** — a project member who can add and remove the other members of that project.
+- **Composite foreign key** — a link between tables that matches on two columns together, so the database itself refuses rows that point at the wrong workspace.
