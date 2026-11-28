@@ -106,3 +106,12 @@ def object_size(key: str) -> int | None:
         raise
 
     return head["ContentLength"]
+
+
+def copy_object(source_key: str, target_key: str) -> None:
+    """Server-side copy inside the bucket, so the audio never passes through this machine."""
+    _get_client().copy_object(
+        Bucket=settings.r2_bucket_name,
+        Key=target_key,
+        CopySource={"Bucket": settings.r2_bucket_name, "Key": source_key},
+    )
