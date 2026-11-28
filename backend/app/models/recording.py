@@ -88,6 +88,7 @@ class AudioChunk(Base):
 
 class BeaconPlay(Base):
     __tablename__ = "beacon_plays"
+    __table_args__ = (Index("ix_beacon_plays_meeting_id", "meeting_id"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
     meeting_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False)
