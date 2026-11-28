@@ -11,7 +11,18 @@ from sqlalchemy.orm import Session
 # read from the file here. This must run before the app is imported, because the app reads
 # DATABASE_URL at import time.
 _env_file = dotenv_values(Path(__file__).resolve().parents[1] / ".env")
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or _env_file.get("TEST_DATABASE_URL")
+# TEST_DB picks the database: "local" (default) is the Docker Postgres from docker-compose.test.yml, which is fast
+# and disposable. "remote" uses TEST_DATABASE_URL (a separate Supabase project), which is slow and drops
+# connections, so it is for when Docker is not available.
+TEST_DB = (os.environ.get("TEST_DB") or _env_file.get("TEST_DB") or "local").lower()
+LOCAL_TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL_LOCAL") or (
+    "postgresql+psycopg://postgres:postgres@localhost:54329/meetamongus_test"
+)
+
+if TEST_DB == "remote":
+    TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or _env_file.get("TEST_DATABASE_URL")
+else:
+    TEST_DATABASE_URL = LOCAL_TEST_DATABASE_URL
 
 if TEST_DATABASE_URL:
     from app.core.db_projects import describe, same_project
