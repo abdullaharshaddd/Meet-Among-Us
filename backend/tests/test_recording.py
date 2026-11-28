@@ -252,7 +252,11 @@ def test_the_key_uses_the_user_id_from_the_token(client: TestClient, db, world: 
 
     response = _post(client, sara, meeting, "chunks/upload-url", _chunk(3)).json()
 
-    assert response["audio_key"] == f"meetings/{meeting['id']}/{_user_id(sara)}/chunk_3.aac"
+    # The project layout (ADR-0035): workspace, project, meeting, then raw/{user}/chunk_{index:05d}.aac.
+    assert response["audio_key"] == (
+        f"workspaces/{meeting['workspace_id']}/projects/{meeting['project_id']}/meetings/{meeting['id']}"
+        f"/raw/{_user_id(sara)}/chunk_00003.aac"
+    )
     assert response["upload_url"] == f"https://r2.test/{response['audio_key']}"
     assert response["already_uploaded"] is False
 

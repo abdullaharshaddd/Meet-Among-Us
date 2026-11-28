@@ -8,6 +8,7 @@ from contextlib import contextmanager
 
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.exceptions import SummaryFailedError, TranscriptionRateLimitedError
 from app.services import meeting_processing_service
 from tests.meeting_helpers import (  # noqa: F401  (world is a fixture: importing it registers it for this file)
@@ -76,7 +77,13 @@ def test_only_workspace_members_can_create_meetings(client: TestClient) -> None:
 # --- who sees a meeting ------------------------------------------------------------------------
 
 
-def test_only_the_host_and_attendees_see_a_meeting_everyone_else_gets_404(client: TestClient) -> None:
+def _remove_from_project(client: TestClient, host: dict, meeting: dict, person: dict) -> None:
+    response = client.delete(f"/projects/{meeting['project_id']}/members/{_user_id(person)}", headers=_auth(host))
+
+    assert response.status_code == 204, response.text
+
+
+def test_everyone_in_the_project_sees_a_meeting_and_everyone_else_gets_404(client: TestClient) -> None:
     host = _signup(client, "Host")
     sara = _signup(client, "Sara")
     ali = _signup(client, "Ali")
@@ -89,14 +96,18 @@ def test_only_the_host_and_attendees_see_a_meeting_everyone_else_gets_404(client
 
     assert client.get(url, headers=_auth(host)).status_code == 200
     assert client.get(url, headers=_auth(sara)).status_code == 200
-    # Ali is in the workspace but not in the meeting. Even an admin or owner would get the same answer.
+    # Ali is in the project (General) but not in the meeting: seeing is by project, not by attendee list (ADR-0035).
+    assert client.get(url, headers=_auth(ali)).status_code == 200
+    assert client.get(f"{url}/status", headers=_auth(ali)).status_code == 200
+    # Once Ali is out of the project, the meeting is a 404 for them, the same as a meeting that does not exist.
+    _remove_from_project(client, host, meeting, ali)
     assert client.get(url, headers=_auth(ali)).status_code == 404
     assert client.get(f"{url}/status", headers=_auth(ali)).status_code == 404
     assert client.get(url, headers=_auth(outsider)).status_code == 404
     assert client.get(f"/meetings/{uuid.uuid4()}", headers=_auth(host)).status_code == 404
 
 
-def test_list_shows_my_meetings_newest_first_and_hides_the_ones_i_am_not_in(client: TestClient) -> None:
+def test_list_shows_the_meetings_of_my_projects_newest_first_and_hides_the_rest(client: TestClient) -> None:
     host = _signup(client, "Host")
     sara = _signup(client, "Sara")
     workspace = _workspace(client, host)
@@ -108,7 +119,12 @@ def test_list_shows_my_meetings_newest_first_and_hides_the_ones_i_am_not_in(clie
     saras_list = client.get(f"/workspaces/{workspace['id']}/meetings", headers=_auth(sara)).json()
 
     assert [m["id"] for m in hosts_list] == [second["id"], first["id"]]
-    assert [m["id"] for m in saras_list] == [first["id"]]
+    # Sara is in the same project, so she sees both, whether or not she is an attendee.
+    assert [m["id"] for m in saras_list] == [second["id"], first["id"]]
+
+    _remove_from_project(client, host, first, sara)
+
+    assert client.get(f"/workspaces/{workspace['id']}/meetings", headers=_auth(sara)).json() == []
     assert hosts_list[1]["attendee_count"] == 2 and hosts_list[0]["host_name"] == "Host"
 
 
@@ -181,6 +197,11 @@ def test_the_host_can_remove_a_no_show_so_they_do_not_block_processing(client: T
     host, sara, workspace, meeting = _ready_meeting(client, world)
     late = _signup(client, "Late")
     _join(client, workspace, late)
+    # Joining the workspace does not put anyone in a project, and only project members can attend (ADR-0035).
+    in_project = client.post(
+        f"/projects/{meeting['project_id']}/members", json={"user_id": _user_id(late), "role": "member"}, headers=_auth(host)
+    )
+    assert in_project.status_code == 201, in_project.text
     added = client.post(f"/meetings/{meeting['id']}/attendees", json={"user_id": _user_id(late)}, headers=_auth(host))
 
     assert added.status_code == 201 and "Late" in added.json()["waiting_for_consent"]
@@ -228,8 +249,10 @@ def test_upload_url_is_for_the_host_and_names_the_limits(client: TestClient, wor
 
     assert by_member.status_code == 403 and bad_format.status_code == 422
     body = good.json()
-    assert body["audio_key"].startswith(f"meetings/{meeting['id']}/") and body["audio_key"].endswith(".m4a")
-    assert body["upload_url"].startswith("https://r2.test/") and body["max_duration_sec"] == 1800 and body["max_bytes"] > 0
+    assert f"/meetings/{meeting['id']}/legacy/" in body["audio_key"] and body["audio_key"].endswith(".m4a")
+    assert body["audio_key"].startswith(f"workspaces/{meeting['workspace_id']}/projects/{meeting['project_id']}/")
+    assert body["upload_url"].startswith("https://r2.test/") and body["max_duration_sec"] == settings.meeting_max_duration_sec
+    assert body["max_bytes"] > 0
 
 
 def test_a_new_upload_url_deletes_the_previous_file(client: TestClient, world: World) -> None:
@@ -389,13 +412,15 @@ def test_a_failed_summary_keeps_the_transcript_and_retry_only_runs_the_summary(c
 
 def test_a_recording_over_the_limit_fails_before_any_transcription(client: TestClient, world: World) -> None:
     host, sara, workspace, meeting = _ready_meeting(client, world)
-    world.duration = 45 * 60
+    # The cap is read from settings, so the test follows it (it was 30 minutes, then 2 hours).
+    limit_minutes = settings.meeting_max_duration_sec // 60
+    world.duration = (limit_minutes + 15) * 60
 
     _upload_and_complete(client, host, meeting)
     status = _meeting_status(client, host, meeting["id"])
 
     assert status["status"] == "failed" and status["failed_step"] == "transcript"
-    assert "45 minutes" in status["failure_reason"] and "30 minutes" in status["failure_reason"]
+    assert f"{limit_minutes + 15} minutes" in status["failure_reason"] and f"{limit_minutes} minutes" in status["failure_reason"]
     assert world.transcribe_calls == []
 
 
