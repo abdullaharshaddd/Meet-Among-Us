@@ -7,10 +7,10 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core import security, storage
+from app.core import security, storage, storage_keys
 from app.core.exceptions import AccountOwnsSharedWorkspacesError, InvalidCredentialsError, ReauthenticationFailedError
 from app.models.user import User
-from app.repositories import account_repository, workspace_member_repository
+from app.repositories import account_repository, recording_repository, workspace_member_repository
 from app.schemas.account import DeleteAccountRequest, DeletionPreviewResponse, OwnedWorkspaceResponse
 from app.services import auth_service
 
@@ -62,12 +62,16 @@ def delete_account(db: Session, user: User, request: DeleteAccountRequest) -> No
 
     user_id = user.id
     meeting_ids: list[UUID] = []
+    stored_keys: list[str] = []
     workspace_ids = [w.id for w in summary.workspaces_deleted]
 
     for workspace_id in workspace_ids:
         meeting_ids += account_repository.meeting_ids_in_workspace(db, workspace_id)
+        stored_keys += account_repository.audio_keys_in_workspace(db, workspace_id)
         account_repository.delete_workspace_with_everything(db, workspace_id)
 
+    # Their recordings go with them, so the files are removed from storage below.
+    stored_keys += recording_repository.delete_tracks_for_user(db, user_id)
     account_repository.anonymise_in_meetings(db, user_id)
     account_repository.delete_invites_for(db, user_id)
     account_repository.delete_memberships(db, user_id)
@@ -78,18 +82,26 @@ def delete_account(db: Session, user: User, request: DeleteAccountRequest) -> No
 
     # Storage last: if the database step failed above, nothing was lost. A failure here only leaves orphaned
     # files, which cost space, not privacy-critical rows, and are logged.
-    _delete_files(user_id, workspace_ids, meeting_ids, enrollment_keys)
+    _delete_files(user_id, workspace_ids, meeting_ids, enrollment_keys, stored_keys)
 
 
-def _delete_files(user_id: UUID, workspace_ids: list[UUID], meeting_ids: list[UUID], enrollment_keys: list[str]) -> None:
+def _delete_files(
+    user_id: UUID, workspace_ids: list[UUID], meeting_ids: list[UUID], enrollment_keys: list[str], stored_keys: list[str]
+) -> None:
     try:
         storage.delete_objects(enrollment_keys)
         storage.delete_prefix(f"enrollment/{user_id}/")
 
+        # Keys saved on the rows cover chunks of a person who is leaving a workspace that stays behind, and rows
+        # still on the layout from before projects.
+        for start in range(0, len(stored_keys), 1000):
+            storage.delete_objects(stored_keys[start : start + 1000])
+
         for meeting_id in meeting_ids:
-            storage.delete_prefix(f"meetings/{meeting_id}/")
+            storage.delete_prefix(storage_keys.old_meeting_prefix(meeting_id))
 
         for workspace_id in workspace_ids:
+            storage.delete_prefix(storage_keys.workspace_prefix(workspace_id))
             storage.delete_prefix(f"workspace-clips/{workspace_id}/")
     except Exception:  # noqa: BLE001 - the account is already gone, so this must not turn into an error for the user
         logger.exception("Some files of a deleted account could not be removed from storage")

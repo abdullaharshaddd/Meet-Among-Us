@@ -20,7 +20,8 @@ config.set_main_option("sqlalchemy.url", settings.direct_url)
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Without this, running a migration inside the test process would silence every logger the app already made.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = Base.metadata
 

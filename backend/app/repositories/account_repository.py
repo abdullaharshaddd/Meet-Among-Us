@@ -10,8 +10,9 @@ from sqlalchemy.orm import Session, aliased
 
 from app.models.enrollment_sample import EnrollmentSample
 from app.models.invite import Invite
-from app.models.meeting import Meeting, MeetingAttendee
+from app.models.meeting import Meeting, MeetingAttendee, MeetingAudio
 from app.models.meeting_result import TranscriptSegment
+from app.models.recording import AudioChunk, RecordingTrack
 from app.models.refresh_token import RefreshToken
 from app.models.user import User
 from app.models.voiceprint import Voiceprint
@@ -46,6 +47,22 @@ def count_meetings_kept(db: Session, user_id: UUID, leaving_workspace_ids: list[
 
 def meeting_ids_in_workspace(db: Session, workspace_id: UUID) -> list[UUID]:
     return list(db.scalars(select(Meeting.id).where(Meeting.workspace_id == workspace_id)))
+
+
+def audio_keys_in_workspace(db: Session, workspace_id: UUID) -> list[str]:
+    """Every stored key of a workspace's recordings, read from the rows. Needed because some rows may still
+    point at the layout from before projects, outside the workspace's own prefix."""
+    chunk_keys = db.scalars(
+        select(AudioChunk.audio_key)
+        .join(RecordingTrack, RecordingTrack.id == AudioChunk.track_id)
+        .join(Meeting, Meeting.id == RecordingTrack.meeting_id)
+        .where(Meeting.workspace_id == workspace_id)
+    )
+    audio_keys = db.scalars(
+        select(MeetingAudio.audio_key).join(Meeting, Meeting.id == MeetingAudio.meeting_id).where(Meeting.workspace_id == workspace_id)
+    )
+
+    return [*chunk_keys, *audio_keys]
 
 
 def delete_workspace_with_everything(db: Session, workspace_id: UUID) -> None:

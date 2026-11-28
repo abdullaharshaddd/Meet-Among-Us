@@ -29,6 +29,10 @@ import { layout, radii, sizes, space } from "@/theme/tokens";
 
 const CARD_STATUS: Record<MeetingStatus, MeetingCardStatus> = {
   waiting_for_audio: "upcoming",
+  lobby: "upcoming",
+  recording: "live",
+  uploading: "processing",
+  ready_for_alignment: "processing",
   processing: "processing",
   done: "ready",
   failed: "failed",
@@ -124,6 +128,8 @@ export default function MeetingsScreen() {
         contentContainerStyle={{ paddingHorizontal: layout.screenGutter, paddingTop: space.lg, paddingBottom: dockClearance, gap: layout.sectionGap }}
       >
         <LargeTitle>Meetings</LargeTitle>
+
+        {workspace && <Button label="Projects" variant="secondary" onPress={() => router.push("/(app)/projects")} />}
 
         {isSearching && <Input label="Search" value={query} onChangeText={setQuery} placeholder="Meeting title" autoFocus />}
 

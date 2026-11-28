@@ -65,6 +65,7 @@ class AudioResponse(BaseModel):
 class MeetingListItem(BaseModel):
     id: UUID
     workspace_id: UUID
+    project_id: UUID
     title: str
     status: MeetingStatus
     failed_step: FailedStep | None
@@ -154,6 +155,9 @@ class SummaryResponse(BaseModel):
 class MeetingDetailResponse(BaseModel):
     id: UUID
     workspace_id: UUID
+    project_id: UUID
+    # For the header and breadcrumb on the meeting screens.
+    project_name: str
     title: str
     status: MeetingStatus
     failed_step: FailedStep | None

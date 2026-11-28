@@ -11,7 +11,18 @@ from sqlalchemy.orm import Session
 # read from the file here. This must run before the app is imported, because the app reads
 # DATABASE_URL at import time.
 _env_file = dotenv_values(Path(__file__).resolve().parents[1] / ".env")
-TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or _env_file.get("TEST_DATABASE_URL")
+# TEST_DB picks the database: "local" (default) is the Docker Postgres from docker-compose.test.yml, which is fast
+# and disposable. "remote" uses TEST_DATABASE_URL (a separate Supabase project), which is slow and drops
+# connections, so it is for when Docker is not available.
+TEST_DB = (os.environ.get("TEST_DB") or _env_file.get("TEST_DB") or "local").lower()
+LOCAL_TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL_LOCAL") or (
+    "postgresql+psycopg://postgres:postgres@localhost:54329/meetamongus_test"
+)
+
+if TEST_DB == "remote":
+    TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or _env_file.get("TEST_DATABASE_URL")
+else:
+    TEST_DATABASE_URL = LOCAL_TEST_DATABASE_URL
 
 if TEST_DATABASE_URL:
     from app.core.db_projects import describe, same_project
@@ -47,6 +58,37 @@ def _reset_rate_limits() -> None:
 _engine = create_engine(TEST_DATABASE_URL) if TEST_DATABASE_URL else None
 
 
+def _add_new_meeting_statuses() -> None:
+    # create_all never changes an enum that already exists, so a test database made before the recorder
+    # needs the new values added. ADD VALUE cannot run inside a transaction, hence AUTOCOMMIT.
+    with _engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+        for value in ("lobby", "recording", "uploading", "ready_for_alignment"):
+            connection.execute(text(f"ALTER TYPE meeting_status ADD VALUE IF NOT EXISTS '{value}'"))
+
+
+_checked_for_projects = False
+
+
+def _rebuild_if_before_projects() -> None:
+    """create_all never adds a column to a table that exists, so a test database made before projects has no
+    meetings.project_id. Its data is throwaway, so the tables are dropped and made again, once per run."""
+    global _checked_for_projects
+
+    if _checked_for_projects:
+        return
+
+    with _engine.begin() as connection:
+        has_meetings = connection.execute(text("select to_regclass('public.meetings')")).scalar() is not None
+        has_project_id = connection.execute(
+            text("select 1 from information_schema.columns where table_name = 'meetings' and column_name = 'project_id'")
+        ).first()
+
+        if has_meetings and not has_project_id:
+            Base.metadata.drop_all(connection)
+
+    _checked_for_projects = True
+
+
 @pytest.fixture()
 def db() -> Session:
     if _engine is None:
@@ -58,7 +100,9 @@ def db() -> Session:
     with _engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
+    _rebuild_if_before_projects()
     Base.metadata.create_all(_engine)
+    _add_new_meeting_statuses()
     connection = _engine.connect()
     transaction = connection.begin()
     # join_transaction_mode="create_savepoint": application code (repositories) calls

@@ -170,3 +170,19 @@ Plain-English definitions, added the first time each term is used in code.
 - **Former member** — what a deleted account's name becomes in meetings that stay.
 - **Anonymise** — replace a person's name with a neutral label while keeping the record itself.
 - **Re-authentication** — asking for the password again (or a fresh Google sign-in) before something that cannot be undone.
+- **Chunk** — one 30-second piece of a phone's recording, saved as its own file so a crash loses at most the part not yet cut.
+- **ADTS** — a way of writing AAC audio where every small frame carries its own header, so the file can be read while it is still being written and survives a crash.
+- **AAC** — a common compressed audio format that Android phones can record directly.
+- **Frame (audio)** — the smallest piece of an AAC file, about 64 milliseconds of sound here; chunks are cut between frames.
+- **Upload queue** — a saved list of chunks still to send, kept on the phone so it keeps trying after the app is closed and reopened.
+- **Foreground service** — an Android feature that keeps an app's recording alive with a visible notification while the screen is off.
+- **Sync beacon** — a known sound played by the host's phone at the start and end of a meeting so every phone's recording can be lined up in time.
+- **Chirp** — the beacon sound: a tone that slides smoothly from a low pitch to a higher one over three seconds.
+- **Matched filter** — sliding a copy of the known chirp along a recording and finding where the two line up best, which gives the exact moment the chirp was heard.
+- **Beacon device** — the host's phone, the one that plays the chirp.
+- **Lobby** — the waiting state after the host starts a meeting and before recording begins, where attendees join.
+- **Skipped participant** — a joined person the host gave up waiting for because their phone never finished uploading.
+
+- **Project** — a group of meetings inside a workspace, with its own list of members; people who are not in it cannot see it.
+- **Project lead** — a project member who can add and remove the other members of that project.
+- **Composite foreign key** — a link between tables that matches on two columns together, so the database itself refuses rows that point at the wrong workspace.

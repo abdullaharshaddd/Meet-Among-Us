@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCreateMeeting } from "@/api/meetings";
+import { useCreateProjectMeeting, useProject, useProjectMembers } from "@/api/projects";
 import { useActiveWorkspace, useMembers } from "@/api/workspaces";
 import { Badge, Button, Card, Checkbox, Header, Input, LargeTitle, Screen, Text } from "@/components/ui";
 import { useAuthStore } from "@/store/authStore";
@@ -11,10 +12,21 @@ import { layout, space } from "@/theme/tokens";
 // agrees to be recorded.
 export default function NewMeetingScreen() {
   const router = useRouter();
+  // Opened from a project, the meeting goes into that project and only its members can be picked. Opened from the
+  // Meetings tab it goes into General, the way the old endpoint did.
+  const { projectId } = useLocalSearchParams<{ projectId?: string }>();
   const { workspace } = useActiveWorkspace();
-  const { data: members, isLoading } = useMembers(workspace?.id);
+  const { data: workspaceMembers, isLoading: workspaceLoading } = useMembers(workspace?.id);
+  const { data: projectMembers, isLoading: projectLoading } = useProjectMembers(projectId);
+  const { data: project } = useProject(projectId);
   const me = useAuthStore((state) => state.user);
-  const create = useCreateMeeting(workspace?.id);
+  const createInGeneral = useCreateMeeting(workspace?.id);
+  const createInProject = useCreateProjectMeeting(projectId);
+  const create = projectId ? createInProject : createInGeneral;
+
+  const projectPeople = new Set((projectMembers ?? []).map((member) => member.user_id));
+  const members = projectId ? (workspaceMembers ?? []).filter((member) => projectPeople.has(member.user_id)) : workspaceMembers;
+  const isLoading = projectId ? workspaceLoading || projectLoading : workspaceLoading;
 
   const [title, setTitle] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
@@ -45,6 +57,11 @@ export default function NewMeetingScreen() {
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: layout.screenGutter, paddingTop: space.lg, paddingBottom: space["5xl"], gap: layout.sectionGap }} keyboardShouldPersistTaps="handled">
         <LargeTitle>New meeting</LargeTitle>
+        {project && (
+          <Text variant="mono" tone="secondary">
+            In {project.name}
+          </Text>
+        )}
 
         <Input label="Title" value={title} onChangeText={setTitle} placeholder="Weekly sync" autoFocus />
 

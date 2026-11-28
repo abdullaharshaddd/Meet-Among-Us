@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.meeting import (
@@ -13,11 +13,13 @@ from app.models.meeting import (
     MeetingAudio,
     MeetingStatus,
 )
+from app.models.recording import AudioChunk, RecordingTrack
 from app.models.user import User
+from app.repositories import project_repository
 
 
-def create(db: Session, *, workspace_id: UUID, title: str, host_user_id: UUID) -> Meeting:
-    meeting = Meeting(workspace_id=workspace_id, title=title, host_user_id=host_user_id)
+def create(db: Session, *, workspace_id: UUID, project_id: UUID, title: str, host_user_id: UUID) -> Meeting:
+    meeting = Meeting(workspace_id=workspace_id, project_id=project_id, title=title, host_user_id=host_user_id)
     db.add(meeting)
     db.flush()
 
@@ -33,28 +35,38 @@ def get_for_update(db: Session, meeting_id: UUID) -> Meeting | None:
     return db.execute(select(Meeting).where(Meeting.id == meeting_id).with_for_update()).scalar_one_or_none()
 
 
-def list_for_user(db: Session, workspace_id: UUID, user_id: UUID) -> list[tuple[Meeting, int, str | None]]:
-    """Meetings in a workspace that this user hosts or attends, newest first, with the attendee count
-    and the host's name."""
+def _list(db: Session, *conditions) -> list[tuple[Meeting, int, str | None]]:
     attendee_count = (
-        select(func.count(MeetingAttendee.id))
-        .where(MeetingAttendee.meeting_id == Meeting.id)
-        .scalar_subquery()
-    )
-    is_attendee = select(MeetingAttendee.id).where(
-        MeetingAttendee.meeting_id == Meeting.id, MeetingAttendee.user_id == user_id
+        select(func.count(MeetingAttendee.id)).where(MeetingAttendee.meeting_id == Meeting.id).scalar_subquery()
     )
     rows = db.execute(
         select(Meeting, attendee_count, User.display_name)
         .outerjoin(User, User.id == Meeting.host_user_id)
-        .where(
-            Meeting.workspace_id == workspace_id,
-            or_(Meeting.host_user_id == user_id, is_attendee.exists()),
-        )
-        .order_by(Meeting.created_at.desc())
+        .where(*conditions)
+        # now() is the transaction start, so meetings made in one transaction tie on created_at. Ids are UUIDv7,
+        # which sort by creation time, so they break the tie the right way round.
+        .order_by(Meeting.created_at.desc(), Meeting.id.desc())
     ).all()
 
     return [(meeting, count, host_name) for meeting, count, host_name in rows]
+
+
+def list_for_project(db: Session, project_id: UUID) -> list[tuple[Meeting, int, str | None]]:
+    """Every meeting in a project, newest first, with the attendee count and the host's name. Anyone who can
+    see the project sees all of them."""
+    return _list(db, Meeting.project_id == project_id)
+
+
+def list_for_workspace(
+    db: Session, workspace_id: UUID, user_id: UUID, *, sees_all: bool
+) -> list[tuple[Meeting, int, str | None]]:
+    """Meetings in the projects this person can see. Owners and admins see every project's meetings."""
+    conditions = [Meeting.workspace_id == workspace_id]
+
+    if not sees_all:
+        conditions.append(Meeting.project_id.in_(project_repository.member_project_ids(workspace_id, user_id)))
+
+    return _list(db, *conditions)
 
 
 def find_attendee_for_user(db: Session, meeting_id: UUID, user_id: UUID) -> MeetingAttendee | None:
@@ -154,3 +166,20 @@ def save_audio_request(
 
 def list_processing(db: Session) -> list[Meeting]:
     return list(db.scalars(select(Meeting).where(Meeting.status == MeetingStatus.PROCESSING)))
+
+
+def stored_audio_keys(db: Session, meeting_id: UUID) -> list[str]:
+    chunks = db.scalars(
+        select(AudioChunk.audio_key)
+        .join(RecordingTrack, RecordingTrack.id == AudioChunk.track_id)
+        .where(RecordingTrack.meeting_id == meeting_id)
+    )
+    audio = db.scalars(select(MeetingAudio.audio_key).where(MeetingAudio.meeting_id == meeting_id))
+
+    return [*chunks, *audio]
+
+
+def delete(db: Session, meeting: Meeting) -> None:
+    """Attendees, consent, tracks, chunks, beacon plays and results go with it (ON DELETE CASCADE)."""
+    db.delete(meeting)
+    db.flush()

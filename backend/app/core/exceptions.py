@@ -4,8 +4,10 @@ class AppError(Exception):
 
     status_code: int = 500
 
-    def __init__(self, message: str) -> None:
+    def __init__(self, message: str, extra: dict | None = None) -> None:
         self.message = message
+        # Extra fields for the app to read next to "detail", for example the chunk numbers that are missing.
+        self.extra = extra or {}
         super().__init__(message)
 
 
@@ -239,3 +241,72 @@ class ReauthenticationFailedError(AppError):
     it as an expired session."""
 
     status_code = 403
+
+
+class EnrollmentRequiredError(AppError):
+    """Joining or hosting a recording needs a finished voiceprint, so the speaker can be named later."""
+
+    status_code = 409
+
+
+class WrongMeetingStateError(AppError):
+    """The meeting is not in the state this step needs, for example joining after recording began."""
+
+    status_code = 409
+
+
+class ChunksMissingError(AppError):
+    """The phone says it is done, but the server does not have every chunk. extra["missing"] lists them."""
+
+    status_code = 409
+
+
+class CannotSkipHostError(AppError):
+    status_code = 409
+
+
+class ParticipantNotFoundError(AppError):
+    status_code = 404
+
+
+class ProjectNotFoundError(AppError):
+    """Also raised when the project exists but the caller cannot see it, so a response never confirms that
+    someone else's project id is real."""
+
+    status_code = 404
+
+
+class ProjectNameTakenError(AppError):
+    status_code = 409
+
+
+class ProjectArchivedError(AppError):
+    """New meetings and new recordings are blocked in an archived project. Everything already there stays."""
+
+    status_code = 409
+
+
+class ProjectMemberNotFoundError(AppError):
+    status_code = 404
+
+
+class InvalidProjectMemberError(AppError):
+    """The person is not a member of the project's workspace."""
+
+    status_code = 422
+
+
+class DuplicateProjectMemberError(AppError):
+    status_code = 409
+
+
+class ProjectNotArchivedError(AppError):
+    """A project must be archived before it can be deleted, so a delete is never one click away from a live project."""
+
+    status_code = 409
+
+
+class MeetingBusyError(AppError):
+    """A meeting that is being recorded, uploaded or processed cannot be deleted: files are still arriving."""
+
+    status_code = 409

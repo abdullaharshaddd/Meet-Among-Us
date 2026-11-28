@@ -40,7 +40,13 @@
       ],
       "expo-secure-store",
       "@react-native-google-signin/google-signin",
-      "expo-audio"
+      [
+        "expo-audio",
+        {
+          "enableBackgroundRecording": true
+        }
+      ],
+      "expo-sqlite"
     ],
     "experiments": {
       "typedRoutes": true,
