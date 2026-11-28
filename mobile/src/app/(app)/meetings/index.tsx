@@ -129,6 +129,8 @@ export default function MeetingsScreen() {
       >
         <LargeTitle>Meetings</LargeTitle>
 
+        {workspace && <Button label="Projects" variant="secondary" onPress={() => router.push("/(app)/projects")} />}
+
         {isSearching && <Input label="Search" value={query} onChangeText={setQuery} placeholder="Meeting title" autoFocus />}
 
         {needsEnrollment && (

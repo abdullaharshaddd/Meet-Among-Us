@@ -454,6 +454,14 @@ export default function MeetingDetailScreen() {
 
       <ScrollView ref={scroller} contentContainerStyle={{ paddingBottom: space["5xl"] }}>
         <View style={{ paddingHorizontal: layout.screenGutter, paddingTop: space.lg, gap: space.md }}>
+          <Text
+            variant="mono"
+            tone="secondary"
+            accessibilityRole="link"
+            onPress={() => router.push({ pathname: "/(app)/projects/[id]", params: { id: meeting.project_id } })}
+          >
+            {meeting.project_name} ›
+          </Text>
           <BilingualText variant="displayLg">{meeting.title}</BilingualText>
           <Text variant="mono" tone="secondary">
             {formatWhen(new Date(meeting.created_at))} · Hosted by {meeting.host_name} · {STATUS_LABEL[meeting.status]}
