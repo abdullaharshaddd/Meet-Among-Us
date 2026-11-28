@@ -28,6 +28,7 @@ export default function AppLayout() {
       <Tabs.Screen name="live" options={{ href: null }} />
       <Tabs.Screen name="enroll" options={{ href: null }} />
       <Tabs.Screen name="workspaces" options={{ href: null }} />
+      <Tabs.Screen name="projects" options={{ href: null }} />
     </Tabs>
   );
 }
