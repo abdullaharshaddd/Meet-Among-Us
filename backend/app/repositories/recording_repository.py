@@ -71,11 +71,17 @@ def count_uploaded(db: Session, track_id: UUID) -> int:
     )
 
 
-def delete_tracks_for_user(db: Session, user_id: UUID) -> list[UUID]:
-    """Used when an account is deleted. Returns the meetings those tracks were in, so their files can be removed."""
-    meeting_ids = list(db.scalars(select(RecordingTrack.meeting_id).where(RecordingTrack.user_id == user_id)))
+def delete_tracks_for_user(db: Session, user_id: UUID) -> list[str]:
+    """Used when an account is deleted. Returns the storage keys of their chunks, read from the rows, so the
+    files are found whichever layout they were saved under."""
+    keys = list(
+        db.scalars(
+            select(AudioChunk.audio_key)
+            .join(RecordingTrack, RecordingTrack.id == AudioChunk.track_id)
+            .where(RecordingTrack.user_id == user_id)
+        )
+    )
     db.execute(delete(RecordingTrack).where(RecordingTrack.user_id == user_id))
     db.flush()
 
-    return meeting_ids
-
+    return keys
