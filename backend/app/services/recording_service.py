@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core import storage
+from app.core import storage, storage_keys
 from app.core.exceptions import (
     AttendeeNotFoundError,
     AudioNotUploadedError,
@@ -21,7 +21,7 @@ from app.core.exceptions import (
 from app.models.meeting import Meeting, MeetingStatus
 from app.models.recording import AudioChunk, BeaconKind, RecordingTrack, TrackStatus
 from app.models.user import EnrollmentStatus, User
-from app.repositories import meeting_repository, recording_repository
+from app.repositories import meeting_repository, project_repository, recording_repository
 from app.schemas.recording import (
     BeaconRequest,
     BeaconResponse,
@@ -42,8 +42,8 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def chunk_key(meeting_id: UUID, user_id: UUID, sequence: int) -> str:
-    return f"meetings/{meeting_id}/{user_id}/chunk_{sequence}.aac"
+def chunk_key(meeting: Meeting, user_id: UUID, sequence: int) -> str:
+    return storage_keys.chunk_key(meeting.workspace_id, meeting.project_id, meeting.id, user_id, sequence)
 
 
 def _require_enrolled(user: User) -> None:
@@ -77,6 +77,8 @@ def start(db: Session, user: User, meeting_id: UUID) -> TrackResponse:
     permissions.require_meeting_host(db, meeting_id, user.id)
     meeting = meeting_repository.get_for_update(db, meeting_id)
     _require_status(meeting, MeetingStatus.WAITING_FOR_AUDIO, "This meeting has already started or is finished.")
+    # A new recording. Uploads and processing that are already under way are not blocked by archiving.
+    permissions.require_project_active(project_repository.get(db, meeting.project_id))
     _require_enrolled(user)
     meeting_service.require_consent(db, meeting)
 
@@ -90,7 +92,7 @@ def start(db: Session, user: User, meeting_id: UUID) -> TrackResponse:
 
 
 def join(db: Session, user: User, meeting_id: UUID, device_label: str | None) -> TrackResponse:
-    meeting = permissions.require_meeting_access(db, meeting_id, user.id)
+    meeting = permissions.require_meeting_attendee(db, meeting_id, user.id)
     existing = recording_repository.get_track_for_user(db, meeting.id, user.id)
 
     if existing is not None and existing.status != TrackStatus.SKIPPED:
@@ -260,7 +262,7 @@ def request_chunk_upload(
     _require_status(meeting, MeetingStatus.UPLOADING, "Uploads open when the host ends the meeting.")
     track = _require_own_track(db, meeting, user)
     # The user id in the file name comes from the login token, so nobody can write into another person's folder.
-    key = chunk_key(meeting.id, user.id, request.sequence)
+    key = chunk_key(meeting, user.id, request.sequence)
     chunk = recording_repository.get_chunk(db, track.id, request.sequence)
 
     if chunk is not None and chunk.uploaded_at is not None and chunk.checksum == request.sha256:

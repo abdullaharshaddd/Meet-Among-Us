@@ -35,7 +35,11 @@ def get_session_factory() -> SessionFactory:
 
 
 @router.post(
-    "/workspaces/{workspace_id}/meetings", response_model=MeetingDetailResponse, status_code=status.HTTP_201_CREATED
+    "/workspaces/{workspace_id}/meetings",
+    response_model=MeetingDetailResponse,
+    status_code=status.HTTP_201_CREATED,
+    deprecated=True,
+    summary="Create a meeting in the General project (use POST /projects/{id}/meetings instead)",
 )
 def create_meeting(
     workspace_id: UUID,

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.models.meeting import ConsentRecord, Meeting, MeetingAttendee, MeetingStatus
 from app.models.meeting_result import ActionItem, SpeakerKind, SpeakerRename, TranscriptSegment
 from app.models.user import EnrollmentStatus, User
-from app.repositories import meeting_repository, meeting_result_repository, user_repository
+from app.repositories import meeting_repository, meeting_result_repository, project_repository, user_repository
 from app.schemas.meeting import (
     ActionItemResponse,
     AttendeeResponse,
@@ -268,6 +268,8 @@ def build_detail(db: Session, meeting: Meeting, viewer_id: UUID) -> MeetingDetai
     return MeetingDetailResponse(
         id=meeting.id,
         workspace_id=meeting.workspace_id,
+        project_id=meeting.project_id,
+        project_name=project_repository.get(db, meeting.project_id).name,
         title=meeting.title,
         status=meeting.status,
         failed_step=meeting.failed_step,

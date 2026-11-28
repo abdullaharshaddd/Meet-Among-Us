@@ -16,6 +16,7 @@ from app.routers.enrollment import router as enrollment_router
 from app.routers.invites import invites_router, workspace_invites_router
 from app.routers.join_page import router as join_page_router
 from app.routers.meetings import router as meetings_router
+from app.routers.projects import router as projects_router
 from app.routers.recording import router as recording_router
 from app.routers.workspaces import router as workspaces_router
 from app.schemas.health import HealthResponse
@@ -56,6 +57,7 @@ app.include_router(workspace_invites_router)
 app.include_router(invites_router)
 app.include_router(join_page_router)
 app.include_router(meetings_router)
+app.include_router(projects_router)
 app.include_router(recording_router)
 
 if settings.dev_tools_enabled:

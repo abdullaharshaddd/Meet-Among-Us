@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
-from app.core import storage
+from app.core import storage, storage_keys
 from app.core.config import settings
 from app.core.exceptions import (
     AttendeeNotFoundError,
@@ -25,8 +25,16 @@ from app.core.exceptions import (
     NothingToRetryError,
 )
 from app.models.meeting import AudioFormat, ConsentMethod, Meeting, MeetingAttendee, MeetingStatus
+from app.models.project import Project, ProjectRole
 from app.models.user import User
-from app.repositories import meeting_repository, meeting_result_repository, workspace_member_repository
+from app.models.workspace import WorkspaceRole
+from app.repositories import (
+    meeting_repository,
+    meeting_result_repository,
+    project_repository,
+    workspace_member_repository,
+    workspace_repository,
+)
 from app.schemas.meeting import (
     AddAttendeeRequest,
     ConsentNoticeResponse,
@@ -63,12 +71,10 @@ def _clean_guest_name(raw: str) -> str:
     return name
 
 
-def _require_workspace_members(db: Session, workspace_id: UUID, user_ids: set[UUID]) -> None:
-    members = {member.user_id for member, _ in workspace_member_repository.list_with_users(db, workspace_id)}
-    outsiders = user_ids - members
-
-    if outsiders:
-        raise InvalidAttendeeError("Attendees must be members of this workspace.")
+def _require_project_members(db: Session, project: Project, user_ids: set[UUID]) -> None:
+    """Attendees must be able to see the project: members of it, or workspace owners and admins."""
+    if not all(permissions.can_access_project(db, project, user_id) for user_id in user_ids):
+        raise InvalidAttendeeError("Attendees must be members of this project.")
 
 
 def _require_editable(meeting: Meeting) -> None:
@@ -77,14 +83,37 @@ def _require_editable(meeting: Meeting) -> None:
 
 
 def create_meeting(db: Session, user: User, workspace_id: UUID, request: CreateMeetingRequest) -> MeetingDetailResponse:
+    """The old workspace-level endpoint (deprecated): the meeting goes into the "General" project of the workspace.
+    The first call in a workspace with no "General" creates it with every current member, the way the migration
+    did, so old clients keep working."""
     permissions.require_member(db, workspace_id, user.id)
+    general = project_repository.get_by_name(db, workspace_id, project_repository.GENERAL)
+
+    if general is None:
+        general = project_repository.create(
+            db, workspace_id=workspace_id, name=project_repository.GENERAL, description=None, created_by=user.id
+        )
+        workspace = workspace_repository.get_by_id(db, workspace_id)
+
+        for member, _ in workspace_member_repository.list_with_users(db, workspace_id):
+            role = ProjectRole.LEAD if member.user_id == workspace.owner_user_id else ProjectRole.MEMBER
+            project_repository.add_member(db, project=general, user_id=member.user_id, role=role, added_by=user.id)
+
+    return create_meeting_in_project(db, user, general.id, request)
+
+
+def create_meeting_in_project(
+    db: Session, user: User, project_id: UUID, request: CreateMeetingRequest
+) -> MeetingDetailResponse:
+    project, _ = permissions.require_project_access(db, project_id, user.id)
+    permissions.require_project_active(project)
     title = " ".join(request.title.split())
 
     if not title:
         raise InvalidAttendeeError("A meeting needs a title.")
 
     member_ids = set(request.attendee_user_ids) | {user.id}
-    _require_workspace_members(db, workspace_id, member_ids)
+    _require_project_members(db, project, member_ids)
 
     guest_names: list[str] = []
 
@@ -96,7 +125,9 @@ def create_meeting(db: Session, user: User, workspace_id: UUID, request: CreateM
 
         guest_names.append(name)
 
-    meeting = meeting_repository.create(db, workspace_id=workspace_id, title=title, host_user_id=user.id)
+    meeting = meeting_repository.create(
+        db, workspace_id=project.workspace_id, project_id=project.id, title=title, host_user_id=user.id
+    )
     meeting_repository.add_attendee(db, meeting_id=meeting.id, user_id=user.id)
 
     for member_id in member_ids - {user.id}:
@@ -110,23 +141,35 @@ def create_meeting(db: Session, user: User, workspace_id: UUID, request: CreateM
     return meeting_view.build_detail(db, meeting, user.id)
 
 
-def list_meetings(db: Session, user: User, workspace_id: UUID) -> list[MeetingListItem]:
-    permissions.require_member(db, workspace_id, user.id)
+def _list_item(meeting: Meeting, attendee_count: int, host_name: str | None) -> MeetingListItem:
+    return MeetingListItem(
+        id=meeting.id,
+        workspace_id=meeting.workspace_id,
+        project_id=meeting.project_id,
+        title=meeting.title,
+        status=meeting.status,
+        failed_step=meeting.failed_step,
+        failure_reason=meeting.failure_reason,
+        host_name=host_name or meeting_view.FORMER_MEMBER,
+        attendee_count=attendee_count,
+        created_at=meeting.created_at,
+    )
 
-    return [
-        MeetingListItem(
-            id=meeting.id,
-            workspace_id=meeting.workspace_id,
-            title=meeting.title,
-            status=meeting.status,
-            failed_step=meeting.failed_step,
-            failure_reason=meeting.failure_reason,
-            host_name=host_name or meeting_view.FORMER_MEMBER,
-            attendee_count=attendee_count,
-            created_at=meeting.created_at,
-        )
-        for meeting, attendee_count, host_name in meeting_repository.list_for_user(db, workspace_id, user.id)
-    ]
+
+def list_meetings(db: Session, user: User, workspace_id: UUID) -> list[MeetingListItem]:
+    """The meetings in every project this person can see."""
+    member = permissions.require_member(db, workspace_id, user.id)
+    rows = meeting_repository.list_for_workspace(
+        db, workspace_id, user.id, sees_all=member.role != WorkspaceRole.MEMBER
+    )
+
+    return [_list_item(*row) for row in rows]
+
+
+def list_project_meetings(db: Session, user: User, project_id: UUID) -> list[MeetingListItem]:
+    project, _ = permissions.require_project_access(db, project_id, user.id)
+
+    return [_list_item(*row) for row in meeting_repository.list_for_project(db, project.id)]
 
 
 def get_meeting(db: Session, user: User, meeting_id: UUID) -> MeetingDetailResponse:
@@ -149,7 +192,7 @@ def add_attendee(db: Session, user: User, meeting_id: UUID, request: AddAttendee
     _require_editable(meeting)
 
     if request.user_id is not None:
-        _require_workspace_members(db, meeting.workspace_id, {request.user_id})
+        _require_project_members(db, project_repository.get(db, meeting.project_id), {request.user_id})
 
         if meeting_repository.find_attendee_for_user(db, meeting.id, request.user_id) is not None:
             raise DuplicateAttendeeError("That person is already in this meeting.")
@@ -239,10 +282,13 @@ def request_audio_upload(
 ) -> MeetingUploadUrlResponse:
     meeting = permissions.require_meeting_host(db, meeting_id, user.id)
     _require_editable(meeting)
+    permissions.require_project_active(project_repository.get(db, meeting.project_id))
     # Nothing is recorded or stored for a meeting until everyone in it has agreed, so this comes first.
     require_consent(db, meeting)
     previous = meeting_repository.get_audio(db, meeting.id)
-    audio_key =f"meetings/{meeting.id}/{uuid4()}.{audio_format.value}"
+    audio_key = storage_keys.legacy_audio_key(
+        meeting.workspace_id, meeting.project_id, meeting.id, str(uuid4()), audio_format.value
+    )
 
     if previous is not None:
         # New audio means the old transcript and summary no longer describe this meeting.
@@ -335,7 +381,7 @@ def rename_speaker(
 ) -> MeetingDetailResponse:
     """Applies to every segment, decision and action item with that Unknown Speaker number. Segments are not
     changed, and nothing here feeds voiceprints."""
-    meeting = permissions.require_meeting_access(db, meeting_id, user.id)
+    meeting = permissions.require_meeting_participant(db, meeting_id, user.id)
     segments = meeting_result_repository.list_segments(db, meeting.id)
 
     if not any(segment.unknown_number == unknown_number for segment in segments):
@@ -370,7 +416,7 @@ def _guest_named(db: Session, meeting: Meeting, name: str) -> MeetingAttendee:
 
 
 def clear_rename(db: Session, user: User, meeting_id: UUID, unknown_number: int) -> MeetingDetailResponse:
-    meeting = permissions.require_meeting_access(db, meeting_id, user.id)
+    meeting = permissions.require_meeting_participant(db, meeting_id, user.id)
     rename = meeting_result_repository.get_rename(db, meeting.id, unknown_number)
 
     if rename is not None:
@@ -423,7 +469,7 @@ def set_action_item_done(db: Session, user: User, action_item_id: UUID, done: bo
         raise MeetingNotFoundError("Action item not found.")
 
     # Same 404 as a meeting you cannot see.
-    meeting = permissions.require_meeting_access(db, item.meeting_id, user.id)
+    meeting = permissions.require_meeting_participant(db, item.meeting_id, user.id)
     item.done_at = _now() if done else None
     item.done_by_user_id = user.id if done else None
     db.commit()
