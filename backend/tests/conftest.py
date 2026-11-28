@@ -55,6 +55,29 @@ def _add_new_meeting_statuses() -> None:
             connection.execute(text(f"ALTER TYPE meeting_status ADD VALUE IF NOT EXISTS '{value}'"))
 
 
+_checked_for_projects = False
+
+
+def _rebuild_if_before_projects() -> None:
+    """create_all never adds a column to a table that exists, so a test database made before projects has no
+    meetings.project_id. Its data is throwaway, so the tables are dropped and made again, once per run."""
+    global _checked_for_projects
+
+    if _checked_for_projects:
+        return
+
+    with _engine.begin() as connection:
+        has_meetings = connection.execute(text("select to_regclass('public.meetings')")).scalar() is not None
+        has_project_id = connection.execute(
+            text("select 1 from information_schema.columns where table_name = 'meetings' and column_name = 'project_id'")
+        ).first()
+
+        if has_meetings and not has_project_id:
+            Base.metadata.drop_all(connection)
+
+    _checked_for_projects = True
+
+
 @pytest.fixture()
 def db() -> Session:
     if _engine is None:
@@ -66,6 +89,7 @@ def db() -> Session:
     with _engine.begin() as connection:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS citext"))
+    _rebuild_if_before_projects()
     Base.metadata.create_all(_engine)
     _add_new_meeting_statuses()
     connection = _engine.connect()
