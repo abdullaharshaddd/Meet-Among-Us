@@ -10,6 +10,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     String,
     Text,
@@ -59,10 +60,19 @@ def _enum(enum_class: type[enum.Enum], name: str) -> Enum:
 
 class Meeting(Base):
     __tablename__ = "meetings"
-    __table_args__ = (Index("ix_meetings_workspace_id_created_at", "workspace_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_meetings_workspace_id_created_at", "workspace_id", "created_at"),
+        Index("ix_meetings_project_id_created_at", "project_id", "created_at"),
+        # The project must belong to the same workspace as the meeting. workspace_id stays on the meeting for
+        # fast checks, and this constraint is what stops the two from ever disagreeing.
+        ForeignKeyConstraint(
+            ["project_id", "workspace_id"], ["projects.id", "projects.workspace_id"], ondelete="CASCADE"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     title: Mapped[str] = mapped_column(String, nullable=False)
     # Null means the host deleted their account. The app shows "Former member".
     host_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)

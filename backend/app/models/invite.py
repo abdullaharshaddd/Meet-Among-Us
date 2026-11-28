@@ -33,8 +33,10 @@ class Invite(Base):
         default=InviteScope.WORKSPACE,
     )
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id"), nullable=False)
-    # No foreign key yet: the projects table doesn't exist until Phase 5.
-    project_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # Unused for now: project membership is managed after someone joins the workspace (ADR-0035).
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), nullable=True
+    )
     email: Mapped[str] = mapped_column(CITEXT, nullable=False)
     token: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     invited_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), nullable=False)
