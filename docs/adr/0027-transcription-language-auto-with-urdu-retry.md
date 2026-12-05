@@ -1,5 +1,7 @@
 # 0027 — Transcription language: auto-detect, retry as Urdu on Devanagari
 
+> Superseded in part by ADR-0037: the default is now Roman mode. This ADR still describes auto mode.
+
 ## Context
 
 ADR-0023 forced `language=ur` on every request. On `Recordings/English.ogg` (English speech) that

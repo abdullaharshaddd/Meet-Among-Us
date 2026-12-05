@@ -154,7 +154,7 @@ Plain-English definitions, added the first time each term is used in code.
 - **BERTScore** — a score for how close in meaning a written summary is to a human-written one, judged by a language model instead of by exact words.
 - **Invite token** — a long random string in the emailed invite; whoever holds it and is signed in can accept that one invite.
 - **Row lock** — a database promise that only one request at a time may change a given row, used so two people cannot accept the same invite at once.
-- **Devanagari** — the script Hindi is written in; Whisper sometimes writes Urdu speech in it by mistake, so we flag it and ask again as Urdu.
+- **Devanagari** — the script Hindi is written in; Whisper sometimes writes Urdu speech in it by mistake, so we flag it, and in auto mode we ask again as Urdu.
 - **Roman Urdu** — Urdu written in English letters, like "yaar deadline bohat qareeb hai"; we count it as English text because only the letters are looked at.
 - **Whisper** — the open speech-to-text model (Groq runs it for us) that turns audio into words with the second each one was said.
 - **Participant list** — the people who were actually in a meeting; only they are considered when naming who is speaking.
@@ -186,3 +186,5 @@ Plain-English definitions, added the first time each term is used in code.
 - **Project** — a group of meetings inside a workspace, with its own list of members; people who are not in it cannot see it.
 - **Project lead** — a project member who can add and remove the other members of that project.
 - **Composite foreign key** — a link between tables that matches on two columns together, so the database itself refuses rows that point at the wrong workspace.
+- **Script mode** — a setting that decides which letters Urdu speech is written in: roman (Latin letters, the default) or auto (Whisper chooses, and Urdu usually comes back in Urdu script).
+- **Transcription prompt** — a short sample sentence we send to Whisper along with the audio so it copies the style, for example keeping Urdu words in Latin letters.
