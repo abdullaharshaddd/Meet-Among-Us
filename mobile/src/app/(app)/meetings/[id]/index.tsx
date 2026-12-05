@@ -348,8 +348,31 @@ export default function MeetingDetailScreen() {
     return null;
   };
 
+  const activeTab: TabKey = meeting.summary ? tab : "transcript";
+  const visibleTabs = meeting.summary ? TABS : TABS.filter((item) => item.key === "transcript");
+
   const renderResult = () => {
     const summary = meeting.summary;
+
+    if (activeTab === "transcript") {
+      return (
+        <View style={{ gap: space.xs }}>
+          {meeting.transcript.map((segment, index) => (
+            <View key={segment.position} onLayout={(event) => (rowTops.current[segment.position] = event.nativeEvent.layout.y)}>
+              <TranscriptRow
+                timeLabel={clock(segment.start)}
+                speaker={speakerFor(segment)}
+                text={segment.text}
+                language={segment.language === "unknown" ? "mixed" : segment.language}
+                showSpeaker={index === 0 || speakerFor(meeting.transcript[index - 1]).kind !== speakerFor(segment).kind || segment.speaker.name !== meeting.transcript[index - 1].speaker.name}
+                highlighted={segment.position === highlighted}
+                onRenamePress={() => setRenameNumber(segment.speaker.unknown_number ?? null)}
+              />
+            </View>
+          ))}
+        </View>
+      );
+    }
 
     if (!summary) return null;
 
@@ -385,26 +408,6 @@ export default function MeetingDetailScreen() {
               toast.show("Summary copied");
             }}
           />
-        </View>
-      );
-    }
-
-    if (tab === "transcript") {
-      return (
-        <View style={{ gap: space.xs }}>
-          {meeting.transcript.map((segment, index) => (
-            <View key={segment.position} onLayout={(event) => (rowTops.current[segment.position] = event.nativeEvent.layout.y)}>
-              <TranscriptRow
-                timeLabel={clock(segment.start)}
-                speaker={speakerFor(segment)}
-                text={segment.text}
-                language={segment.language === "unknown" ? "mixed" : segment.language}
-                showSpeaker={index === 0 || speakerFor(meeting.transcript[index - 1]).kind !== speakerFor(segment).kind || segment.speaker.name !== meeting.transcript[index - 1].speaker.name}
-                highlighted={segment.position === highlighted}
-                onRenamePress={() => setRenameNumber(segment.speaker.unknown_number ?? null)}
-              />
-            </View>
-          ))}
         </View>
       );
     }
@@ -470,10 +473,10 @@ export default function MeetingDetailScreen() {
           {people}
         </View>
 
-        {meeting.status === "done" && meeting.summary && (
+        {(meeting.transcript.length > 0 || (meeting.status === "done" && meeting.summary)) && (
           <>
             <View style={{ paddingHorizontal: layout.screenGutter, paddingTop: space.xl }}>
-              <SegmentedTabs options={TABS} value={tab} onChange={setTab} />
+              <SegmentedTabs options={visibleTabs} value={activeTab} onChange={setTab} />
             </View>
             <View onLayout={(event) => (contentTop.current = event.nativeEvent.layout.y)} style={{ paddingHorizontal: layout.screenGutter, paddingTop: space.lg }}>
               {renderResult()}
