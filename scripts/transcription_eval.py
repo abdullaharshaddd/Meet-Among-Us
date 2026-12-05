@@ -25,6 +25,7 @@ import statistics
 import sys
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,74 @@ def normalise(text: str) -> str:
     return " ".join(text.split())
 
 
+# Roman Urdu has no standard spelling, so pure spelling variants of one word are merged before
+# scoring. Different words are deliberately kept apart (kal and kar, kiya and kya).
+_ROMAN_GROUPS = {
+    "waqt": ["wakt", "vakt", "vakth", "waqat", "waqth"],
+    "mukammal": ["mukamal", "mokammal", "mokamal"],
+    "kyun": ["kyu", "kyon", "qyun", "kiun"],
+    "kyunke": ["kyunki", "kyonki", "kyonke", "kionke"],
+    "nahi": ["nahin", "nahe", "naheen", "nahee"],
+    "haan": ["han"],
+    "bohat": ["bahut", "boht", "bht", "bahot", "buhat"],
+    "lekin": ["laikin", "lakin"],
+    "abhi": ["abi", "abhee"],
+    "bhi": ["bhee"],
+    "kuch": ["kuchh", "kch"],
+    "woh": ["wo", "wuh"],
+    "yeh": ["ye"],
+    "tumhe": ["tumhein", "tumhain"],
+    "mujhe": ["mjhe", "mujhay"],
+    "pehle": ["pehlay", "phle"],
+    "usse": ["usay", "ussey"],
+    "iska": ["iskaa"],
+    "kiska": ["kiskaa"],
+    "hamein": ["hume", "humein", "hamen", "hamain"],
+    "tayyar": ["tyar", "tayar", "taiyar"],
+    "hafte": ["haftay", "haftey"],
+    "mazeed": ["mazid"],
+    "zyada": ["ziada", "ziyada", "zyaada"],
+    "baaki": ["baki", "baqi"],
+    "thoda": ["thora"],
+    "saara": ["sara"],
+    "kaafi": ["kafi"],
+    "shukriya": ["chukriya", "shukria", "shukriyah"],
+    "khairiyat": ["khairiat"],
+    "alaikum": ["alaykum", "alikum"],
+    "umeed": ["ummeed", "umid"],
+    "mansooba": ["mansuba"],
+    "zimmedariyan": ["zimedarian", "zimmedarian"],
+    "sawal": ["sawaal"],
+    "pooch": ["puch", "poochh"],
+    "samajh": ["samaj", "samjh"],
+    "gaya": ["gya"],
+    "gaye": ["gye"],
+    "gayi": ["gyi", "gai"],
+    "raha": ["rha"],
+    "rahi": ["rhi"],
+    "rahe": ["rhe"],
+    "karna": ["krna"],
+    "karein": ["karain"],
+    "karenge": ["karengay", "karinge"],
+    "matlab": ["mtlb"],
+    "theek": ["thik", "teek"],
+    "bilkul": ["bilkol"],
+    "zaroor": ["zarur", "zaror"],
+    "zaroori": ["zaruri", "zarori"],
+    "dekhein": ["dekhen", "dekhain"],
+    "shuru": ["shuroo", "shru"],
+    "khatam": ["khatm", "khtm"],
+    "saath": ["sath"],
+    "baat": ["baath"],
+    "achha": ["acha", "achaa"],
+}
+ROMAN_VARIANTS = {variant: word for word, variants in _ROMAN_GROUPS.items() for variant in variants}
+
+
+def normalise_roman(text: str) -> str:
+    return " ".join(ROMAN_VARIANTS.get(token, token) for token in normalise(text).split())
+
+
 def edit_distance(reference: list[str], hypothesis: list[str]) -> int:
     previous = list(range(len(hypothesis) + 1))
 
@@ -91,8 +160,8 @@ class Score:
         return self.char_edits / self.char_total
 
 
-def score(reference: str, hypothesis: str) -> Score:
-    ref, hyp = normalise(reference), normalise(hypothesis)
+def score(reference: str, hypothesis: str, normaliser: Callable[[str], str] = normalise) -> Score:
+    ref, hyp = normaliser(reference), normaliser(hypothesis)
     # CER ignores spaces, since Urdu word boundaries are inconsistent.
     ref_chars, hyp_chars = list(ref.replace(" ", "")), list(hyp.replace(" ", ""))
 
@@ -112,6 +181,7 @@ class Run:
     score: Score | None
     script_warning: str | None
     error: str | None
+    merged: Score | None = None
 
 
 def transcribe_clip(path: Path, engine: str, ml_url: str, language: str) -> tuple[str | None, float, str | None, str | None]:
@@ -155,7 +225,7 @@ def find_clips(directory: Path) -> list[tuple[Path, str]]:
     return clips
 
 
-def evaluate(directory: Path, engines: list[str], ml_url: str, language: str) -> list[Run]:
+def evaluate(directory: Path, engines: list[str], ml_url: str, language: str, script: str = "urdu") -> list[Run]:
     runs = []
 
     for audio, reference in find_clips(directory):
@@ -166,14 +236,16 @@ def evaluate(directory: Path, engines: list[str], ml_url: str, language: str) ->
         for engine in engines:
             hypothesis, seconds, warning, error = transcribe_clip(audio, engine, ml_url, language)
             clip_score = score(reference, hypothesis) if hypothesis is not None else None
-            runs.append(Run(audio.name, engine, seconds, clip_score, warning, error))
+            merged_score = score(reference, hypothesis, normalise_roman) if hypothesis is not None and script == "roman" else None
+            runs.append(Run(audio.name, engine, seconds, clip_score, warning, error, merged_score))
             print(f"{audio.name} [{engine}]: " + (error if error else f"WER {clip_score.wer:.1%}  CER {clip_score.cer:.1%}"))
 
     return runs
 
 
-def overall(runs: list[Run], engine: str) -> Score | None:
-    scored = [run.score for run in runs if run.engine == engine and run.score]
+def overall(runs: list[Run], engine: str, merged: bool = False) -> Score | None:
+    scores = [run.merged if merged else run.score for run in runs if run.engine == engine]
+    scored = [item for item in scores if item]
 
     if not scored:
         return None
@@ -238,6 +310,7 @@ def separation_lines() -> list[str]:
 
 
 def write_report(runs: list[Run], engines: list[str], separation: list[str], output: Path) -> None:
+    roman = any(run.merged for run in runs)
     lines = [
         "# Transcription results",
         "",
@@ -245,23 +318,26 @@ def write_report(runs: list[Run], engines: list[str], separation: list[str], out
         "letters unified (ي/ی, ك/ک, ه/ہ), digits unified, English lowercased. CER ignores spaces. References",
         "are hand-written. Spelling variants such as لئے and لیے still count as errors.",
         "",
-        "| Clip | Engine | WER | CER | Seconds | Script warning | Error |",
-        "|---|---|---|---|---|---|---|",
+        "| Clip | Engine | WER | CER | WER (variants merged) | CER (variants merged) | Seconds | Script warning | Error |" if roman else "| Clip | Engine | WER | CER | Seconds | Script warning | Error |",
+        "|---|---|---|---|---|---|---|---|---|" if roman else "|---|---|---|---|---|---|---|",
     ]
 
     for run in runs:
         wer = f"{run.score.wer:.1%}" if run.score else "n/a"
         cer = f"{run.score.cer:.1%}" if run.score else "n/a"
-        lines.append(f"| {run.clip} | {run.engine} | {wer} | {cer} | {run.seconds:.1f} | {run.script_warning or ''} | {run.error or ''} |")
+        merged = f"{run.merged.wer:.1%} | {run.merged.cer:.1%} | " if run.merged else ("n/a | n/a | " if roman else "")
+        lines.append(f"| {run.clip} | {run.engine} | {wer} | {cer} | {merged}{run.seconds:.1f} | {run.script_warning or ''} | {run.error or ''} |")
 
-    lines += ["", "## Overall", "", "| Engine | Clips scored | WER | CER |", "|---|---|---|---|"]
+    lines += ["", "## Overall", "", "| Engine | Clips scored | WER | CER | WER (variants merged) | CER (variants merged) |" if roman else "| Engine | Clips scored | WER | CER |", "|---|---|---|---|---|---|" if roman else "|---|---|---|---|"]
 
     for engine in engines:
         total = overall(runs, engine)
         clips = sum(1 for run in runs if run.engine == engine and run.score)
-        lines.append(f"| {engine} | {clips} | " + (f"{total.wer:.1%} | {total.cer:.1%} |" if total else "n/a | n/a |"))
+        merged_total = overall(runs, engine, merged=True) if roman else None
+        extra = (f" {merged_total.wer:.1%} | {merged_total.cer:.1%} |" if merged_total else " n/a | n/a |") if roman else ""
+        lines.append(f"| {engine} | {clips} | " + (f"{total.wer:.1%} | {total.cer:.1%} |" if total else "n/a | n/a |") + extra)
 
-    lines += ["", "Overall rates are total edits divided by total reference length, not an average of clips.", "", "## Speaker separation", "", *separation]
+    lines += ["", "Overall rates are total edits divided by total reference length, not an average of clips." + (" Variant-merged columns treat common Roman Urdu spelling variants as the same word." if roman else ""), "", "## Speaker separation", "", *separation]
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {output}")
@@ -285,6 +361,10 @@ def selftest() -> None:
 
     spacing = score("ابھی تک", "ابھیتک")
     assert spacing.char_edits == 0 and spacing.word_edits == 2  # a spacing quirk costs words, not characters
+    assert normalise_roman("Waqt, wakt VAKTH!") == "waqt waqt waqt"
+    assert normalise_roman("mukamal mokammal") == "mukammal mukammal"
+    assert normalise_roman("kal kar kiya kya") == "kal kar kiya kya"  # different words stay different
+    assert score("kal tak kaam", "kar tak kaam", normalise_roman).word_edits == 1
     print("selftest OK")
 
 
@@ -294,6 +374,7 @@ def main() -> None:
     parser.add_argument("--engines", nargs="+", default=["groq", "elevenlabs"], choices=["groq", "elevenlabs"])
     parser.add_argument("--language", default="ur", choices=["ur", "en", "auto"])
     parser.add_argument("--output", type=Path, default=RESULTS_FILE, help="where to write the report")
+    parser.add_argument("--script", default="urdu", choices=["urdu", "roman"], help="roman also reports scores with Roman Urdu spelling variants merged")
     parser.add_argument("--selftest", action="store_true")
     arguments = parser.parse_args()
 
@@ -307,7 +388,7 @@ def main() -> None:
     from app.core.config import settings
 
     sys.stdout.reconfigure(encoding="utf-8")
-    runs = evaluate(arguments.clips, arguments.engines, settings.ml_service_url, arguments.language)
+    runs = evaluate(arguments.clips, arguments.engines, settings.ml_service_url, arguments.language, arguments.script)
 
     if not runs:
         sys.exit("No clip+reference pairs found. Each audio file needs a .txt of the same name beside it.")
