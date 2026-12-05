@@ -11,12 +11,20 @@ import requests
 
 RETRY_DELAYS_SEC = (1.0, 2.0, 4.0)
 DEVANAGARI = re.compile("[ऀ-ॿ]")
+ARABIC_SCRIPT = re.compile("[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]")
 
 # Urdu in Urdu script with English work words left in English letters, so Whisper does not
 # drift into Hindi/Devanagari or turn English words into Urdu spelling.
 URDU_PROMPT = (
     "یہ ایک عام گفتگو ہے۔ ہم project، deadline، client اور meeting کے بارے میں بات کر رہے ہیں، "
     "اور کبھی اردو اور English ملا کر بولتے ہیں۔"
+)
+
+# Roman Urdu (Latin script) mixed with English, so Whisper with language="en" keeps Urdu words
+# in Latin letters instead of drifting into Urdu script, Devanagari, or English translation.
+ROMAN_URDU_PROMPT = (
+    "Yeh ek aam guftagu hai. Hum project, deadline, client aur meeting ke baare mein baat kar rahe hain, "
+    "aur kabhi Urdu aur English mila kar bolte hain."
 )
 
 # Replaced in tests so a retry does not really sleep.
@@ -60,7 +68,7 @@ class Transcript:
 class Transcriber(Protocol):
     name: str
 
-    def transcribe(self, flac_bytes: bytes, language: str | None) -> Transcript: ...
+    def transcribe(self, flac_bytes: bytes, language: str | None, prompt: str | None = None) -> Transcript: ...
 
 
 def post_with_retry(send: Callable[[], requests.Response], provider: str) -> requests.Response:
@@ -96,9 +104,25 @@ def _retry_wait(response: requests.Response, default: float) -> float:
         return default
 
 
-def script_warning(words: list[Word]) -> str | None:
-    """Whisper sometimes writes Urdu speech in Devanagari (Hindi script). Flag it rather than
-    passing it on silently."""
+def script_warning(words: list[Word], script_mode: str = "auto") -> str | None:
+    """Flag unexpected scripts: Devanagari in auto/Urdu mode, or Arabic/Devanagari in roman mode."""
+    if script_mode == "roman":
+        arabic_hits = [word.text for word in words if ARABIC_SCRIPT.search(word.text)]
+        devanagari_hits = [word.text for word in words if DEVANAGARI.search(word.text)]
+
+        if not arabic_hits and not devanagari_hits:
+            return None
+
+        parts = []
+
+        if arabic_hits:
+            parts.append(f"{len(arabic_hits)} word(s) in Urdu/Arabic script (for example {arabic_hits[0]!r})")
+
+        if devanagari_hits:
+            parts.append(f"{len(devanagari_hits)} word(s) in Devanagari (for example {devanagari_hits[0]!r})")
+
+        return "Expected Roman Urdu (Latin script), but got " + " and ".join(parts) + "."
+
     hits = [word.text for word in words if DEVANAGARI.search(word.text)]
 
     if not hits:

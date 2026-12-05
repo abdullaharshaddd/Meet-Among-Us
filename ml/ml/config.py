@@ -15,11 +15,13 @@ from dataclasses import dataclass
 logger = logging.getLogger(__name__)
 
 ENGINES = ("groq", "elevenlabs")
+SCRIPT_MODES = ("roman", "auto")
 
 
 @dataclass(frozen=True)
 class TranscriptionConfig:
     default_engine: str
+    script_mode: str
     groq_api_key: str | None
     groq_api_url: str
     groq_model: str
@@ -35,8 +37,14 @@ def load_config() -> TranscriptionConfig:
     if engine not in ENGINES:
         raise ValueError(f"TRANSCRIBER must be one of {', '.join(ENGINES)}, got {engine!r}")
 
+    script_mode = os.environ.get("TRANSCRIPTION_SCRIPT_MODE", "roman").strip().lower()
+
+    if script_mode not in SCRIPT_MODES:
+        raise ValueError(f"TRANSCRIPTION_SCRIPT_MODE must be one of {', '.join(SCRIPT_MODES)}, got {script_mode!r}")
+
     return TranscriptionConfig(
         default_engine=engine,
+        script_mode=script_mode,
         groq_api_key=os.environ.get("GROQ_API_KEY") or None,
         groq_api_url=os.environ.get("GROQ_API_URL", "https://api.groq.com/openai/v1/audio/transcriptions"),
         groq_model=os.environ.get("GROQ_MODEL", "whisper-large-v3"),

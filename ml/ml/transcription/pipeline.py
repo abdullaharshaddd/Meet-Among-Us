@@ -9,7 +9,7 @@ import numpy as np
 import soundfile
 
 from ml import vad
-from ml.transcription.base import Transcriber, Transcript, Word, script_warning
+from ml.transcription.base import ROMAN_URDU_PROMPT, Transcriber, Transcript, Word, script_warning
 
 # Cut points are only searched for in the back half of a chunk, so no chunk comes out tiny.
 EARLIEST_CUT_FRACTION = 0.5
@@ -53,14 +53,19 @@ def choose_cuts(speech: list[tuple[float, float]], duration: float, max_chunk_se
 
 
 def transcribe_samples(
-    samples: np.ndarray, sample_rate: int, transcriber: Transcriber, language: str | None, max_bytes: int | None
+    samples: np.ndarray,
+    sample_rate: int,
+    transcriber: Transcriber,
+    language: str | None,
+    max_bytes: int | None,
+    prompt: str | None = None,
 ) -> tuple[Transcript, int]:
     """Returns the merged transcript and how many requests it took."""
     duration = len(samples) / sample_rate
     whole = to_flac(samples, sample_rate)
 
     if max_bytes is None or len(whole) <= max_bytes:
-        return transcriber.transcribe(whole, language), 1
+        return transcriber.transcribe(whole, language, prompt), 1
 
     bytes_per_second = len(whole) / duration
     max_chunk_sec = max_bytes * SIZE_SAFETY / bytes_per_second
@@ -71,7 +76,7 @@ def transcribe_samples(
 
     for start, end in zip(boundaries, boundaries[1:]):
         piece = samples[int(start * sample_rate) : int(end * sample_rate)]
-        transcript = transcriber.transcribe(to_flac(piece, sample_rate), language)
+        transcript = transcriber.transcribe(to_flac(piece, sample_rate), language, prompt)
         detected_language = detected_language or transcript.language
         words += [Word(word.text, word.start + start, word.end + start) for word in transcript.words]
 
@@ -92,3 +97,10 @@ def transcribe_auto(
     retried, more_requests = transcribe_samples(samples, sample_rate, transcriber, "ur", max_bytes)
 
     return retried, requests_made + more_requests
+
+
+def transcribe_roman(
+    samples: np.ndarray, sample_rate: int, transcriber: Transcriber, max_bytes: int | None
+) -> tuple[Transcript, int]:
+    """Forces language="en" with ROMAN_URDU_PROMPT so Urdu speech stays in Latin script without retrying as Urdu."""
+    return transcribe_samples(samples, sample_rate, transcriber, "en", max_bytes, prompt=ROMAN_URDU_PROMPT)
