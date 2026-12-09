@@ -283,7 +283,7 @@ One uploaded file per meeting. Kept for the dev script (`attach_audio_to_meeting
 | `audio_key` | text | R2 object key: `workspaces/{w}/projects/{p}/meetings/{m}/legacy/{uuid}.{fmt}` (older rows: `meetings/{meeting_id}/{uuid}.{fmt}`) |
 | `audio_format` | enum | `flac` / `wav` / `m4a` / `webm` / `ogg` |
 | `size_bytes` | bigint | nullable, filled when the upload is confirmed |
-| `duration_sec` | float | nullable, filled by processing. Over 1800 s fails the meeting with a readable reason |
+| `duration_sec` | float | nullable, filled by processing. Over 7200 s fails the meeting with a readable reason |
 | `upload_requested_at` | timestamptz | |
 | `uploaded_at` | timestamptz | nullable. Set when the app confirms the upload. Null means still waiting |
 
