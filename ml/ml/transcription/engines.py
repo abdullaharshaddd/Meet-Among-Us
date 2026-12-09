@@ -25,7 +25,7 @@ class GroqWhisperTranscriber:
     def __init__(self, config: TranscriptionConfig) -> None:
         self.config = config
 
-    def transcribe(self, flac_bytes: bytes, language: str | None) -> Transcript:
+    def transcribe(self, flac_bytes: bytes, language: str | None, prompt: str | None = None) -> Transcript:
         if not self.config.groq_api_key:
             raise MissingApiKeyError("GROQ_API_KEY")
 
@@ -38,10 +38,10 @@ class GroqWhisperTranscriber:
         if language:
             form["language"] = language
 
-        # The prompt is mixed Urdu and English, so it is also safe when the engine picks the
-        # language itself. Only an explicit English request drops it. See ADR-0027.
-        if language in ("ur", None):
-            form["prompt"] = URDU_PROMPT
+        # Explicit prompts (e.g. Roman Urdu with language="en") override the default Urdu-script steering.
+        chosen_prompt = prompt if prompt is not None else (URDU_PROMPT if language in ("ur", None) else None)
+        if chosen_prompt:
+            form["prompt"] = chosen_prompt
 
         response = post_with_retry(
             lambda: requests.post(
@@ -63,7 +63,8 @@ class ElevenLabsScribeTranscriber:
     def __init__(self, config: TranscriptionConfig) -> None:
         self.config = config
 
-    def transcribe(self, flac_bytes: bytes, language: str | None) -> Transcript:
+    def transcribe(self, flac_bytes: bytes, language: str | None, prompt: str | None = None) -> Transcript:
+        # Scribe has no prompt field; prompt is intentionally ignored.
         if not self.config.elevenlabs_api_key:
             raise MissingApiKeyError("ELEVENLABS_API_KEY")
 

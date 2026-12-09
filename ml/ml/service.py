@@ -61,7 +61,7 @@ class SegmentsResponse(BaseModel):
 # Bump when the backend starts to rely on something new. The backend compares this at startup and warns
 # when the ML service it talks to is older than it needs.
 API_VERSION = 2
-CAPABILITIES = ["transcribe_language_auto", "summarize_unnamed_label", "duration"]
+CAPABILITIES = ["transcribe_language_auto", "transcribe_roman_mode", "summarize_unnamed_label", "duration"]
 
 
 @app.get("/version")
@@ -175,15 +175,21 @@ async def transcribe(
     max_bytes = settings.groq_max_bytes if chosen == "groq" else None
 
     if language == "auto":
-        result, requests_made = pipeline.transcribe_auto(samples, sample_rate, transcriber, max_bytes)
+        if settings.script_mode == "roman":
+            result, requests_made = pipeline.transcribe_roman(samples, sample_rate, transcriber, max_bytes)
+            warning_mode = "roman"
+        else:
+            result, requests_made = pipeline.transcribe_auto(samples, sample_rate, transcriber, max_bytes)
+            warning_mode = "auto"
     else:
         result, requests_made = pipeline.transcribe_samples(samples, sample_rate, transcriber, language, max_bytes)
+        warning_mode = "auto"
 
     return TranscribeResponse(
         engine=chosen,
         language=result.language,
         words=[WordResponse(text=word.text, start=word.start, end=word.end) for word in result.words],
-        script_warning=transcription_base.script_warning(result.words),
+        script_warning=transcription_base.script_warning(result.words, warning_mode),
         requests_made=requests_made,
         duration_sec=samples.shape[0] / sample_rate,
     )
