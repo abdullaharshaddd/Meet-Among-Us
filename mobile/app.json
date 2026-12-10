@@ -18,7 +18,15 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+      ]
     },
     "web": {
       "output": "static",
@@ -55,9 +63,8 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "bfd9037e-e2ad-4fbe-a14a-755f1a8b2c74"
+        "projectId": "6c7abbc0-1e54-496f-9f12-e447d113bb76"
       }
-    },
-    "owner": "vaniyashahbaz"
+    }
   }
 }
