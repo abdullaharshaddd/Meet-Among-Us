@@ -5,7 +5,7 @@ of an import: torch/speechbrain must never enter the backend's environment.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import requests
 from pydantic import BaseModel
@@ -241,6 +241,9 @@ class TrackAnalysis:
     chirp_times_sec: list[float]  # earliest first
     speech_sec: float
     speech_rms_dbfs: float | None
+    # One entry per half second of the recording, for comparing phones. Empty when not measured.
+    frame_dbfs: list[float] = field(default_factory=list)
+    speech_frames: list[bool] = field(default_factory=list)
 
 
 def analyze_track(audio_bytes: bytes) -> TrackAnalysis:
@@ -264,11 +267,33 @@ def analyze_track(audio_bytes: bytes) -> TrackAnalysis:
         chirp_times_sec=[item["time_sec"] for item in body["chirps"]],
         speech_sec=body["speech_sec"],
         speech_rms_dbfs=body["speech_rms_dbfs"],
+        frame_dbfs=body["frame_dbfs"],
+        speech_frames=body["speech_frames"],
     )
 
 
+def find_track_offset(reference_audio: bytes, other_audio: bytes) -> float | None:
+    """How far the other recording's clock is from the reference's, in seconds, found from the sound itself.
+    None when the two do not clearly share sound."""
+    try:
+        response = requests.post(
+            f"{settings.ml_service_url}/track-offset",
+            params={"reference_bytes": len(reference_audio)},
+            data=reference_audio + other_audio,
+            headers={"Content-Type": "application/octet-stream"},
+            timeout=600,
+        )
+    except requests.RequestException as exc:
+        raise MLServiceUnavailableError(f"Track offset service unreachable: {exc}") from exc
+
+    if not response.ok:
+        raise TrackAnalysisFailedError(_error_detail(response))
+
+    return response.json()["offset_sec"]
+
+
 # Bump together with API_VERSION in ml/ml/service.py when the backend starts to need something new.
-REQUIRED_ML_API_VERSION = 3
+REQUIRED_ML_API_VERSION = 4
 
 
 def ml_api_version() -> int | None:

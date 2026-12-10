@@ -161,11 +161,11 @@ One row per device that joined a meeting. Created when the attendee joins, so it
 | `chirp_start_played_at` | timestamptz | nullable. Host device clock when the start chirp was played. Diagnostics only |
 | `chirp_end_played_at` | timestamptz | nullable. Same, for the end chirp |
 | `started_at_device_clock` | timestamptz | nullable. Device's own clock — unreliable, kept for diagnostics |
-| `chirp_start_offset_ms` | float | nullable. The earliest chirp heard in this track: this track's time minus the reference track's time for the same chirp (ADR-0038). Zero for the reference. Null for a one-track meeting or when no chirp was heard |
+| `chirp_start_offset_ms` | float | nullable. The earliest chirp heard in this track: this track's time minus the reference track's time for the same chirp (ADR-0038). Zero for the reference. Null for a one-track meeting or when no chirp was heard. An offset found from the sound instead (ADR-0040) is not stored here |
 | `chirp_end_offset_ms` | float | nullable. The same, for the latest chirp heard, only when it is at least 30 s after the earliest. Otherwise null |
 | `clock_drift_ppm` | float | nullable. How much faster or slower this phone's clock runs than the reference, from the two offsets. Null when there is no second chirp 30 s or more after the first ("not enough signal") |
-| `global_offset_ms` | float | nullable. The shift that lines this track up with the reference. Equal to `chirp_start_offset_ms` today |
-| `is_reference` | bool | the track with the most speech energy, chosen by the align step. It is the track that gets transcribed. A one-track meeting marks its only track |
+| `global_offset_ms` | float | nullable. The shift that lines this track up with the reference. Equals `chirp_start_offset_ms` when the chirp was heard; when it was not, the offset found by lining the sound up (ADR-0040). Null only when neither worked |
+| `is_reference` | bool | the phone that heard everybody best (smallest average shortfall, ADR-0040), chosen by the align step. It is the track that gets transcribed. A one-track meeting marks its only track |
 | `status` | enum | `joined` / `recording` / `uploading` / `uploaded` / `skipped` / `aligned` / `failed` |
 | `total_chunks` | int | nullable, sent by the phone when it finishes uploading |
 | `chunks_received` | int | |

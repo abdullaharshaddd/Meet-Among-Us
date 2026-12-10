@@ -1,0 +1,8 @@
+Assalam-o-Alaikum, everyone. Sara, let's start today's meeting. Sab se pehle, humein current project progress discuss karni hai aur phir upcoming tasks ki responsibilities assign karni hain. Our main goal is to complete everything within the given timeline.
+Wa-Alaikum-Assalam. Bilkul, Ahmed. Abhi tak humne initial research aur requirement analysis complete kar li hai. Lekin development phase mein thori delay hui hai because kuch technical issues aa rahe thay.
+Okay, that's fine. Lekin ab humein timeline ko strictly follow karna hoga. Sara, main chahta hoon ke aap development team ko manage karein aur ensure karein ke har team member ko uski responsibilities clearly assigned hon.
+Sure. Main backend development Ali ko assign kar dungi, jabke frontend development Fatima handle karegi. Documentation Hassan ki responsibility hogi, aur testing QA team perform karegi.
+Perfect. Let's set some deadlines as well. Backend aur frontend development Wednesday tak complete honi chahiye, documentation Thursday tak submit ho jani chahiye, aur final testing Friday tak complete honi chahiye.
+Understood. Main aaj hi task distribution share kar dungi. Saath hi, har team member ko apni daily progress report submit karni hogi so that we can monitor the overall performance.
+Excellent. Aur agar kisi ko kisi task mein difficulty face hoti hai ya koi blocker aata hai, toh please make sure ke woh immediately report kare. We cannot afford last-minute delays.
+Absolutely. Main daily progress monitor karungi aur agar koi issue arise hota hai toh immediately aapko update kar dungi.

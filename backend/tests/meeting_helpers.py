@@ -91,6 +91,9 @@ class World:
         # What the ML service reports for each phone's recording, in the order the align step asks. Missing = silence.
         self.analyses: list[tuple[list[float], float | None]] = []
         self.analyze_calls = 0
+        # What lining the sound up finds when a chirp was missed, in seconds. None = the recordings share no clear sound.
+        self.sound_offset_sec: float | None = None
+        self.sound_offset_calls = 0
         self.transcribed_audio: list[bytes] = []
 
 
@@ -133,6 +136,13 @@ def world(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> World:
         )
 
     monkeypatch.setattr(ml_client, "analyze_track", fake_analyze_track)
+
+    def fake_find_track_offset(reference_audio, other_audio):
+        world.sound_offset_calls += 1
+
+        return world.sound_offset_sec
+
+    monkeypatch.setattr(ml_client, "find_track_offset", fake_find_track_offset)
 
     def fake_transcribe_audio(db, workspace_id, audio_bytes, engine, language, participant_ids, settings=None):
         world.transcribe_calls.append(participant_ids)

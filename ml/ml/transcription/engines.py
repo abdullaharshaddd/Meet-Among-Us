@@ -8,7 +8,6 @@ import requests
 
 from ml.config import TranscriptionConfig
 from ml.transcription.base import (
-    URDU_PROMPT,
     MissingApiKeyError,
     ProviderError,
     Transcript,
@@ -33,15 +32,14 @@ class GroqWhisperTranscriber:
             "model": self.config.groq_model,
             "response_format": "verbose_json",
             "timestamp_granularities[]": "word",
+            # Groq's API has no condition_on_previous_text switch (it answers unknown_param), so 0 is the only
+            # guard against Whisper making up text when it is unsure. There is no prompt on purpose: the old
+            # Urdu one was repeated back inside the transcript. See ADR-0039.
+            "temperature": "0",
         }
 
         if language:
             form["language"] = language
-
-        # The prompt is mixed Urdu and English, so it is also safe when the engine picks the
-        # language itself. Only an explicit English request drops it. See ADR-0027.
-        if language in ("ur", None):
-            form["prompt"] = URDU_PROMPT
 
         response = post_with_retry(
             lambda: requests.post(

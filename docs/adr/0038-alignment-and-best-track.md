@@ -29,3 +29,5 @@ at the end, and manual replays; a phone may miss some.
 - Matching the "earliest chirp" assumes both phones heard the first chirp. A phone that missed it but heard a
   later one gets a wrong offset. Matching by timing is the fix if that shows up.
 - Audio is not converted to FLAC on the server yet. The ML service reads the joined chunks directly.
+
+Update: the reference rule (most speech energy) and the missed-chirp case are superseded by ADR-0040.

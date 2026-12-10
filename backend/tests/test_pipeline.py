@@ -70,6 +70,64 @@ def test_a_missing_chirp_or_a_short_gap_leaves_drift_empty_and_does_not_fail(cli
     assert by_name["Sara"]["drift_ppm"] is None
 
 
+def test_a_missed_chirp_gets_its_offset_from_the_sound_instead(client: TestClient, db, world: World) -> None:
+    host, sara, meeting = _ended(client, db)
+    _speech(host, world)
+    # The host's phone heard no chirp. Lining the recordings up by sound finds it 3.4 s behind Sara's.
+    world.analyses = [([], -30.0), ([5.0], -20.0)]
+    world.sound_offset_sec = -3.4
+
+    _both_upload(client, host, sara, meeting)
+
+    by_name = {track["name"]: track for track in _alignment(client, host, meeting)["tracks"]}
+
+    assert _status(client, host, meeting) == "done"
+    assert world.sound_offset_calls == 1
+    assert by_name["Sara"]["is_reference"] is True
+    assert round(by_name["Host"]["offset_ms"]) == -3400
+
+
+def test_no_sound_lookup_happens_when_every_chirp_was_heard(client: TestClient, db, world: World) -> None:
+    host, sara, meeting = _ended(client, db)
+    _speech(host, world)
+    world.analyses = [([2.0], -30.0), ([3.0], -20.0)]
+
+    _both_upload(client, host, sara, meeting)
+
+    assert _status(client, host, meeting) == "done"
+    assert world.sound_offset_calls == 0
+
+
+def _frames(levels: list[float]) -> ml_client.TrackAnalysis:
+    return ml_client.TrackAnalysis(duration_sec=10, chirp_times_sec=[1.0], speech_sec=5, speech_rms_dbfs=-30.0, frame_dbfs=levels, speech_frames=[True] * len(levels))
+
+
+def test_the_reference_is_the_phone_that_heard_everybody_not_the_loudest_one() -> None:
+    near_first, hears_both = uuid.uuid4(), uuid.uuid4()
+    # The first phone is much louder for its own speaker, but nearly deaf to the second speaker.
+    first_phone = _frames([-10, -10, -10, -70, -70, -70])
+    second_phone = _frames([-30, -30, -30, -20, -20, -20])
+    loud_first = ml_client.TrackAnalysis(duration_sec=10, chirp_times_sec=[1.0], speech_sec=5, speech_rms_dbfs=-12.0, frame_dbfs=first_phone.frame_dbfs, speech_frames=first_phone.speech_frames)
+
+    placements = alignment_service.place_tracks({near_first: loud_first, hears_both: second_phone})
+
+    assert [p.track_id for p in placements if p.is_reference] == [hears_both]
+    assert alignment_service.speech_shortfall_db({near_first: loud_first, hears_both: second_phone}, near_first, {near_first: 0.0, hears_both: 0.0}) == {near_first: 25.0, hears_both: 10.0}
+
+
+def test_offsets_are_re_based_onto_the_chosen_reference() -> None:
+    first, second = uuid.uuid4(), uuid.uuid4()
+    # The second phone heard the chirp half a second later on its own clock, so its recording has one extra frame in front.
+    # It also hears both speakers, so it becomes the reference even though the first phone was the starting point.
+    near_first = _frames([-10, -10, -10, -70, -70, -70])
+    hears_both = ml_client.TrackAnalysis(duration_sec=10, chirp_times_sec=[1.5], speech_sec=5, speech_rms_dbfs=-30.0, frame_dbfs=[-99, -30, -30, -30, -20, -20, -20], speech_frames=[True] * 7)
+
+    placements = {p.track_id: p for p in alignment_service.place_tracks({first: near_first, second: hears_both})}
+
+    assert placements[second].is_reference and placements[second].start_offset_ms == 0.0
+    assert round(placements[first].start_offset_ms) == -500  # the first phone's clock is half a second behind the reference's
+
+
 def test_one_phone_skips_alignment_and_the_skipped_phone_does_not_hold_it_up(client: TestClient, db, world: World) -> None:
     host, sara, meeting = _ended(client, db)
     _speech(host, world)

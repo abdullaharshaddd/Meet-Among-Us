@@ -99,7 +99,7 @@ def test_elevenlabs_keeps_only_real_words_and_ignores_its_speakers(monkeypatch: 
     assert [w.text for w in transcript.words] == ["یار", "deadline"]
 
 
-def test_groq_request_asks_for_word_timestamps_and_steers_urdu(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_groq_request_asks_for_word_timestamps_at_temperature_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = fake_post(monkeypatch, FakeResponse(body=GROQ_BODY), FakeResponse(body=GROQ_BODY), FakeResponse(body=GROQ_BODY))
     transcriber = engines.GroqWhisperTranscriber(make_config())
 
@@ -111,9 +111,10 @@ def test_groq_request_asks_for_word_timestamps_and_steers_urdu(monkeypatch: pyte
     assert urdu["response_format"] == "verbose_json"
     assert urdu["timestamp_granularities[]"] == "word"
     assert urdu["model"] == "whisper-large-v3"
-    assert urdu["language"] == "ur" and urdu["prompt"] == base.URDU_PROMPT
-    assert "prompt" not in english
-    assert "language" not in auto and auto["prompt"] == base.URDU_PROMPT
+    assert urdu["language"] == "ur"
+    assert all("prompt" not in form for form in (urdu, english, auto))  # the old prompt was repeated back in transcripts
+    assert all(form["temperature"] == "0" for form in (urdu, english, auto))
+    assert "language" not in auto
     assert calls[0]["url"] == "https://groq.example/transcribe"
 
 

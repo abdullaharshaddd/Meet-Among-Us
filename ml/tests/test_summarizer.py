@@ -25,6 +25,7 @@ def make_config(**changes) -> SummaryConfig:
         groq_api_key=SECRET,
         groq_chat_url="https://groq.example/chat",
         groq_model="test-model",
+        groq_romanise_model="test-romanise-model",
         gemini_api_key=SECRET,
         gemini_chat_url="https://gemini.example/chat",
         gemini_model="test-gemini",

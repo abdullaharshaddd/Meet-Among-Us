@@ -16,9 +16,10 @@ START_HZ = 1000
 END_HZ = 5000
 FADE_SECONDS = 0.05
 
-# 0.25 is a placeholder: a chirp heard through a speaker and phone microphone scores well under 1.0, and speech
-# or room noise scores near 0. Retune once there is more recorded data (see docs/adr/0038).
-MIN_STRENGTH = 0.25
+# 0.12 sits between what the "Test" meeting measured: speech and room noise never scored above 0.06, while the
+# chirp scored 0.44-0.50 on the phone next to the speaker and 0.18-0.19 on the phone across the table. The old
+# 0.25 missed the far phone completely. Retune once there is more recorded data (see docs/adr/0038 and 0040).
+MIN_STRENGTH = 0.12
 BLOCK_SAMPLES = 1 << 20
 MAX_PER_BLOCK = 20
 
@@ -99,3 +100,13 @@ def without_chirps(samples: np.ndarray, chirps: list[Chirp]) -> np.ndarray:
         keep[int(chirp.time_sec * SAMPLE_RATE) : int((chirp.time_sec + SECONDS) * SAMPLE_RATE)] = False
 
     return samples[keep]
+
+
+def silence_chirps(samples: np.ndarray, chirps: list[Chirp]) -> np.ndarray:
+    """Like without_chirps, but keeps the length, so word times from a transcription still line up with the meeting clock."""
+    quiet = samples.copy()
+
+    for chirp in chirps:
+        quiet[int(chirp.time_sec * SAMPLE_RATE) : int((chirp.time_sec + SECONDS) * SAMPLE_RATE)] = 0
+
+    return quiet

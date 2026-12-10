@@ -190,3 +190,6 @@ Plain-English definitions, added the first time each term is used in code.
 - **Clock drift** — how much faster or slower one phone's clock runs than another's, in parts per million; two chirps far apart in time are needed to see it.
 - **Align step** — the first processing step: find the chirp in each phone's recording, pick the reference track and save how far each recording is shifted from it.
 - **Speech energy** — how loud the speech parts of a recording are, used to pick the phone that heard the room best.
+- **Cross-correlation** — sliding one recording along another and measuring how alike they are at each shift; the shift where they match best is how far apart the two phones' clocks are.
+- **Shortfall (phone)** — on average, how many decibels quieter a phone was than the best phone over every moment anyone spoke; the phone with the smallest shortfall heard everybody best and becomes the reference track.
+- **Transliteration** — writing the same words in a different alphabet without translating or correcting them, such as Urdu script into Roman Urdu.

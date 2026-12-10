@@ -198,7 +198,7 @@ def get_alignment(db: Session, user: User, meeting_id: UUID) -> AlignmentRespons
                 name=names.get(track.user_id, "Former member"),
                 device_label=track.device_label,
                 is_reference=track.is_reference,
-                offset_ms=track.chirp_start_offset_ms,
+                offset_ms=track.global_offset_ms,
                 end_offset_ms=track.chirp_end_offset_ms,
                 drift_ppm=track.clock_drift_ppm,
             )

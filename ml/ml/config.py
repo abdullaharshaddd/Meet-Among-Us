@@ -30,7 +30,7 @@ class TranscriptionConfig:
 
 
 def load_config() -> TranscriptionConfig:
-    engine = os.environ.get("TRANSCRIBER", "groq").strip().lower()
+    engine = os.environ.get("TRANSCRIBER", "elevenlabs").strip().lower()
 
     if engine not in ENGINES:
         raise ValueError(f"TRANSCRIBER must be one of {', '.join(ENGINES)}, got {engine!r}")
@@ -57,6 +57,7 @@ class SummaryConfig:
     groq_api_key: str | None
     groq_chat_url: str
     groq_model: str
+    groq_romanise_model: str
     gemini_api_key: str | None
     gemini_chat_url: str
     gemini_model: str
@@ -73,6 +74,7 @@ def load_summary_config() -> SummaryConfig:
         groq_api_key=os.environ.get("GROQ_API_KEY") or None,
         groq_chat_url=os.environ.get("GROQ_CHAT_URL", "https://api.groq.com/openai/v1/chat/completions"),
         groq_model=os.environ.get("GROQ_SUMMARY_MODEL", "openai/gpt-oss-120b"),
+        groq_romanise_model=os.environ.get("GROQ_ROMANISE_MODEL", "openai/gpt-oss-120b"),
         gemini_api_key=os.environ.get("GEMINI_API_KEY") or None,
         # Google's OpenAI-compatible endpoint, so one client class serves both providers.
         gemini_chat_url=os.environ.get(

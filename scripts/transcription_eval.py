@@ -114,6 +114,14 @@ class Run:
     error: str | None
 
 
+def romanise(text: str, ml_url: str) -> str:
+    """The reference is Roman Urdu, so Urdu-script output is converted the same way the product converts it."""
+    response = requests.post(f"{ml_url}/romanise", json={"texts": [text]}, timeout=600)
+    response.raise_for_status()
+
+    return response.json()["texts"][0]
+
+
 def transcribe_clip(path: Path, engine: str, ml_url: str, language: str) -> tuple[str | None, float, str | None, str | None]:
     started = time.perf_counter()
 
@@ -155,7 +163,7 @@ def find_clips(directory: Path) -> list[tuple[Path, str]]:
     return clips
 
 
-def evaluate(directory: Path, engines: list[str], ml_url: str, language: str) -> list[Run]:
+def evaluate(directory: Path, engines: list[str], ml_url: str, language: str, roman: bool = False) -> list[Run]:
     runs = []
 
     for audio, reference in find_clips(directory):
@@ -165,6 +173,10 @@ def evaluate(directory: Path, engines: list[str], ml_url: str, language: str) ->
 
         for engine in engines:
             hypothesis, seconds, warning, error = transcribe_clip(audio, engine, ml_url, language)
+
+            if roman and hypothesis is not None:
+                hypothesis = romanise(hypothesis, ml_url)
+
             clip_score = score(reference, hypothesis) if hypothesis is not None else None
             runs.append(Run(audio.name, engine, seconds, clip_score, warning, error))
             print(f"{audio.name} [{engine}]: " + (error if error else f"WER {clip_score.wer:.1%}  CER {clip_score.cer:.1%}"))
@@ -294,6 +306,7 @@ def main() -> None:
     parser.add_argument("--engines", nargs="+", default=["groq", "elevenlabs"], choices=["groq", "elevenlabs"])
     parser.add_argument("--language", default="ur", choices=["ur", "en", "auto"])
     parser.add_argument("--output", type=Path, default=RESULTS_FILE, help="where to write the report")
+    parser.add_argument("--roman", action="store_true", help="convert Urdu-script output to Roman Urdu before scoring, for Roman Urdu references")
     parser.add_argument("--selftest", action="store_true")
     arguments = parser.parse_args()
 
@@ -307,7 +320,7 @@ def main() -> None:
     from app.core.config import settings
 
     sys.stdout.reconfigure(encoding="utf-8")
-    runs = evaluate(arguments.clips, arguments.engines, settings.ml_service_url, arguments.language)
+    runs = evaluate(arguments.clips, arguments.engines, settings.ml_service_url, arguments.language, arguments.roman)
 
     if not runs:
         sys.exit("No clip+reference pairs found. Each audio file needs a .txt of the same name beside it.")

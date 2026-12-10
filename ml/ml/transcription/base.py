@@ -12,13 +12,6 @@ import requests
 RETRY_DELAYS_SEC = (1.0, 2.0, 4.0)
 DEVANAGARI = re.compile("[ऀ-ॿ]")
 
-# Urdu in Urdu script with English work words left in English letters, so Whisper does not
-# drift into Hindi/Devanagari or turn English words into Urdu spelling.
-URDU_PROMPT = (
-    "یہ ایک عام گفتگو ہے۔ ہم project، deadline، client اور meeting کے بارے میں بات کر رہے ہیں، "
-    "اور کبھی اردو اور English ملا کر بولتے ہیں۔"
-)
-
 # Replaced in tests so a retry does not really sleep.
 sleep = time.sleep
 
@@ -63,22 +56,24 @@ class Transcriber(Protocol):
     def transcribe(self, flac_bytes: bytes, language: str | None) -> Transcript: ...
 
 
-def post_with_retry(send: Callable[[], requests.Response], provider: str) -> requests.Response:
-    """Retries a rate-limited request up to 3 times, waiting longer each time (or as long as
-    the provider asks). Any other failure is reported once, without request details."""
-    for attempt in range(len(RETRY_DELAYS_SEC) + 1):
+def post_with_retry(
+    send: Callable[[], requests.Response], provider: str, delays: tuple[float, ...] = RETRY_DELAYS_SEC
+) -> requests.Response:
+    """Retries a rate-limited request once per entry in `delays`, waiting longer each time (or as
+    long as the provider asks). Any other failure is reported once, without request details."""
+    for attempt in range(len(delays) + 1):
         try:
             response = send()
         except requests.RequestException as exc:
             raise ProviderError(f"{provider} could not be reached ({type(exc).__name__}).") from None
 
         if response.status_code == 429:
-            if attempt == len(RETRY_DELAYS_SEC):
+            if attempt == len(delays):
                 raise RateLimitedError(
-                    f"{provider} rate limit still hit after {len(RETRY_DELAYS_SEC)} retries. Wait a minute and try again."
+                    f"{provider} rate limit still hit after {len(delays)} retries. Wait a minute and try again."
                 )
 
-            sleep(_retry_wait(response, RETRY_DELAYS_SEC[attempt]))
+            sleep(_retry_wait(response, delays[attempt]))
             continue
 
         if not response.ok:

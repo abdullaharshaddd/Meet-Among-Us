@@ -7,6 +7,7 @@ Run with: uv run --project ml uvicorn ml.service:app --port $ML_SERVICE_PORT
 
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -15,7 +16,7 @@ from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from ml import audio, chirp, config, embedding, quality, segments, summarizer, vad
+from ml import audio, chirp, config, embedding, offset, quality, romanise, segments, summarizer, vad
 from ml.transcription import base as transcription_base
 from ml.transcription import engines, pipeline
 
@@ -31,6 +32,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
+logger = logging.getLogger(__name__)
 app = FastAPI(title="Voice Enrollment ML Service", lifespan=lifespan)
 
 
@@ -61,8 +63,8 @@ class SegmentsResponse(BaseModel):
 
 # Bump when the backend starts to rely on something new. The backend compares this at startup and warns
 # when the ML service it talks to is older than it needs.
-API_VERSION = 3
-CAPABILITIES = ["transcribe_language_auto", "summarize_unnamed_label", "duration", "track_analysis"]
+API_VERSION = 4
+CAPABILITIES = ["transcribe_language_auto", "summarize_unnamed_label", "duration", "track_analysis", "track_frames", "track_offset", "romanise"]
 
 
 @app.get("/version")
@@ -87,12 +89,28 @@ class ChirpResponse(BaseModel):
     strength: float
 
 
+FRAME_SEC = 0.5
+SILENT_DBFS = -80.0
+
+
 class TrackAnalysisResponse(BaseModel):
     duration_sec: float
     chirps: list[ChirpResponse]  # earliest first
     speech_sec: float
     # Null when no speech was found. Higher (closer to 0) means the phone heard the room better.
     speech_rms_dbfs: float | None
+    # One entry per half second of the recording: how loud it was, and whether anyone was talking. The align step
+    # compares these between phones to see which phone heard everybody.
+    frame_dbfs: list[float]
+    speech_frames: list[bool]
+
+
+def _frame_levels(samples: np.ndarray, sample_rate: int) -> list[float]:
+    hop = int(FRAME_SEC * sample_rate)
+    frames = samples[: len(samples) // hop * hop].reshape(-1, hop)
+    rms = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
+
+    return [round(float(max(level, SILENT_DBFS)), 1) for level in 20 * np.log10(np.maximum(rms, 1e-6))]
 
 
 @app.post("/track-analysis", response_model=TrackAnalysisResponse)
@@ -100,17 +118,39 @@ async def track_analysis(request: Request) -> TrackAnalysisResponse:
     """What the align step needs from one phone's recording: where the sync chirp was heard, and how loud the speech is."""
     samples, sample_rate = audio.decode(await request.body())
     chirps = chirp.find_chirps(samples)
-    quiet_of_chirps = chirp.without_chirps(samples, chirps)
+    # The chirp is loud and would count as speech, so it is silenced. The length stays the same so frame times stay true.
+    quiet_of_chirps = chirp.silence_chirps(samples, chirps)
     speech = vad.detect_speech_intervals(quiet_of_chirps, sample_rate)
     speech_samples = [quiet_of_chirps[int(start * sample_rate) : int(end * sample_rate)] for start, end in speech]
     heard = np.concatenate(speech_samples) if speech_samples else np.array([], dtype=np.float32)
+    levels = _frame_levels(quiet_of_chirps, sample_rate)
+    centres = (np.arange(len(levels)) + 0.5) * FRAME_SEC
 
     return TrackAnalysisResponse(
         duration_sec=samples.shape[0] / sample_rate,
         chirps=[ChirpResponse(time_sec=item.time_sec, strength=item.strength) for item in chirps],
         speech_sec=sum(end - start for start, end in speech),
         speech_rms_dbfs=quality.rms_dbfs(heard) if heard.size else None,
+        frame_dbfs=levels,
+        speech_frames=[any(start <= centre <= end for start, end in speech) for centre in centres],
     )
+
+
+class OffsetResponse(BaseModel):
+    offset_sec: float | None  # null when the two recordings do not clearly share sound
+    confidence: float
+
+
+@app.post("/track-offset", response_model=OffsetResponse)
+async def track_offset(request: Request, reference_bytes: int = Query(gt=0)) -> OffsetResponse:
+    """The body is the reference recording followed by the other recording, and `reference_bytes` says where the
+    first one ends. Two files in one body avoids a multipart upload for an internal call."""
+    body = await request.body()
+    reference, sample_rate = audio.decode(body[:reference_bytes])
+    other, _ = audio.decode(body[reference_bytes:])
+    found = offset.find_offset(reference, other, sample_rate)
+
+    return OffsetResponse(offset_sec=found.offset_sec if found else None, confidence=found.confidence if found else 0.0)
 
 
 @app.get("/health")
@@ -200,25 +240,55 @@ async def transcribe(
     language: Literal["ur", "en", "auto"] = Query(default="auto"),
 ) -> TranscribeResponse:
     settings = config.load_config()
-    chosen = engine or settings.default_engine
-    transcriber = engines.build_transcriber(chosen, settings)
     audio_bytes = await request.body()
     samples, sample_rate = audio.decode(audio_bytes)
-    max_bytes = settings.groq_max_bytes if chosen == "groq" else None
+    # The sync chirp makes Whisper write "music", so it is silenced. The length stays the same, so word times still match the clock.
+    samples = chirp.silence_chirps(samples, chirp.find_chirps(samples))
 
-    if language == "auto":
-        result, requests_made = pipeline.transcribe_auto(samples, sample_rate, transcriber, max_bytes)
-    else:
-        result, requests_made = pipeline.transcribe_samples(samples, sample_rate, transcriber, language, max_bytes)
+    # An engine named in the request is used alone. Otherwise the default goes first and Groq catches its failures.
+    chosen_engine = engine or settings.default_engine
+    order = [chosen_engine] if engine or chosen_engine == "groq" else [chosen_engine, "groq"]
+    failure: transcription_base.TranscriptionError | None = None
 
-    return TranscribeResponse(
-        engine=chosen,
-        language=result.language,
-        words=[WordResponse(text=word.text, start=word.start, end=word.end) for word in result.words],
-        script_warning=transcription_base.script_warning(result.words),
-        requests_made=requests_made,
-        duration_sec=samples.shape[0] / sample_rate,
-    )
+    for name in order:
+        max_bytes = settings.groq_max_bytes if name == "groq" else None
+        transcriber = engines.build_transcriber(name, settings)
+
+        try:
+            if language == "auto":
+                result, requests_made = pipeline.transcribe_auto(samples, sample_rate, transcriber, max_bytes)
+            else:
+                result, requests_made = pipeline.transcribe_samples(samples, sample_rate, transcriber, language, max_bytes)
+        except transcription_base.TranscriptionError as error:
+            logger.warning("%s transcription failed (%s), trying the next engine if there is one", name, type(error).__name__)
+            failure = failure or error
+
+            continue
+
+        return TranscribeResponse(
+            engine=name,
+            language=result.language,
+            words=[WordResponse(text=word.text, start=word.start, end=word.end) for word in result.words],
+            script_warning=transcription_base.script_warning(result.words),
+            requests_made=requests_made,
+            duration_sec=samples.shape[0] / sample_rate,
+        )
+
+    raise failure
+
+
+class RomaniseRequest(BaseModel):
+    texts: list[str] = Field(min_length=1)
+
+
+class RomaniseResponse(BaseModel):
+    texts: list[str]  # same length and order as the request
+
+
+# A plain def, not async: the call to the provider blocks, so FastAPI runs it in a worker thread.
+@app.post("/romanise", response_model=RomaniseResponse)
+def romanise_texts(body: RomaniseRequest) -> RomaniseResponse:
+    return RomaniseResponse(texts=romanise.romanise_texts(body.texts, config.load_summary_config()))
 
 
 class SummarizeRequest(BaseModel):
