@@ -66,6 +66,12 @@ def _add_new_meeting_statuses() -> None:
             connection.execute(text(f"ALTER TYPE meeting_status ADD VALUE IF NOT EXISTS '{value}'"))
 
 
+def _add_text_roman() -> None:
+    # create_all never adds a column to a table that exists, so a test database made before Roman Urdu lacks this one.
+    with _engine.begin() as connection:
+        connection.execute(text("ALTER TABLE transcript_segments ADD COLUMN IF NOT EXISTS text_roman text"))
+
+
 _checked_for_projects = False
 
 
@@ -103,6 +109,7 @@ def db() -> Session:
     _rebuild_if_before_projects()
     Base.metadata.create_all(_engine)
     _add_new_meeting_statuses()
+    _add_text_roman()
     connection = _engine.connect()
     transaction = connection.begin()
     # join_transaction_mode="create_savepoint": application code (repositories) calls

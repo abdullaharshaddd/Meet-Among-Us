@@ -241,3 +241,61 @@ def test_the_loudest_track_is_the_reference_and_a_silent_one_never_wins() -> Non
     placements = alignment_service.place_tracks({first: heard([1.0], -40.0), silent: heard([1.0], None), second: heard([1.5], -25.0)})
 
     assert [p.track_id for p in placements if p.is_reference] == [second]
+
+
+def _urdu_and_english(host: dict, world: World) -> None:
+    host_id = uuid.UUID(_user_id(host))
+    world.entries = [
+        _entry("Host", host_id, 1.0, "ہم کل ملیں گے").model_copy(update={"language": "ur"}),
+        _entry("Host", host_id, 6.0, "okay sounds good"),
+        _entry("Host", host_id, 11.0, "meeting کل ہے").model_copy(update={"language": "mixed"}),
+    ]
+
+
+def _transcript(client, tokens, meeting) -> list[dict]:
+    return client.get(f"/meetings/{meeting['id']}", headers=_auth(tokens)).json()["transcript"]
+
+
+def test_urdu_lines_get_roman_text_and_english_lines_do_not(client: TestClient, db, world: World) -> None:
+    host, sara, meeting = _ended(client, db)
+    _urdu_and_english(host, world)
+    world.analyses = [([2.0], -30.0), ([3.0], -20.0)]
+
+    _both_upload(client, host, sara, meeting)
+
+    rows = _transcript(client, host, meeting)
+
+    assert [row["text_roman"] for row in rows] == ["roman ہم کل ملیں گے", None, "roman meeting کل ہے"]
+    # The raw Urdu script stays, and only the Urdu and mixed lines were sent.
+    assert rows[0]["text"] == "ہم کل ملیں گے"
+    assert world.romanised == [["ہم کل ملیں گے", "meeting کل ہے"]]
+
+
+def test_the_summary_reads_the_raw_text_not_the_roman_text(client: TestClient, db, world: World, monkeypatch) -> None:
+    host, sara, meeting = _ended(client, db)
+    _urdu_and_english(host, world)
+    world.analyses = [([2.0], -30.0), ([3.0], -20.0)]
+    sent = []
+    monkeypatch.setattr(meeting_processing_service.summary_service, "summarize_turns", lambda turns, engine: sent.extend(turns) or ml_client.MLSummary(
+        engine="groq", model="m", attempts=1, dropped_decisions=0, dropped_action_items=0, parts=1,
+        summary=[], key_points=[], decisions=[], action_items=[],
+    ))
+
+    _both_upload(client, host, sara, meeting)
+
+    assert sent[0]["text"] == "ہم کل ملیں گے"
+
+
+def test_a_failed_roman_step_keeps_the_transcript_and_does_not_fail_the_meeting(client: TestClient, db, world: World) -> None:
+    host, sara, meeting = _ended(client, db)
+    _urdu_and_english(host, world)
+    world.analyses = [([2.0], -30.0), ([3.0], -20.0)]
+    world.romanise_error = MLServiceUnavailableError("down")
+
+    _both_upload(client, host, sara, meeting)
+
+    rows = _transcript(client, host, meeting)
+
+    assert _status(client, host, meeting) == "done"
+    assert [row["text_roman"] for row in rows] == [None, None, None]
+    assert rows[0]["text"] == "ہم کل ملیں گے"

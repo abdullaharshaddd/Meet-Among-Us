@@ -157,6 +157,31 @@ def transcribe(audio_bytes: bytes, engine: str | None, language: str = "auto") -
     )
 
 
+def romanise(texts: list[str]) -> list[str]:
+    """Roman Urdu for each text, same order. The ML service checks that no words were lost and raises if they were."""
+    try:
+        response = requests.post(
+            f"{settings.ml_service_url}/romanise",
+            json={"texts": texts},
+            timeout=300,  # batches wait out rate limits one after another
+        )
+    except requests.RequestException as exc:
+        raise MLServiceUnavailableError(f"Transcription service unreachable: {exc}") from exc
+
+    if not response.ok:
+        detail = _error_detail(response)
+
+        if response.status_code == 429:
+            raise TranscriptionRateLimitedError(detail)
+
+        if response.status_code == 503:
+            raise TranscriptionUnavailableError(detail)
+
+        raise TranscriptionFailedError(detail)
+
+    return response.json()["texts"]
+
+
 def _error_detail(response: requests.Response) -> str:
     try:
         return str(response.json()["detail"])

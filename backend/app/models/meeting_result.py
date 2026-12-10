@@ -40,6 +40,8 @@ class TranscriptSegment(Base):
     start_sec: Mapped[float] = mapped_column(Float, nullable=False)
     end_sec: Mapped[float] = mapped_column(Float, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Roman Urdu for display (ADR-0041). Null for English segments or when transliteration failed.
+    text_roman: Mapped[str | None] = mapped_column(Text, nullable=True)
     language: Mapped[SegmentLanguage] = mapped_column(_enum(SegmentLanguage, "segment_language"), nullable=False)
     speaker_kind: Mapped[SpeakerKind] = mapped_column(_enum(SpeakerKind, "speaker_kind"), nullable=False)
     # With kind "member" and a null id, the person deleted their account: shown as "Former member".

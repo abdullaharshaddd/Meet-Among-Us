@@ -111,6 +111,8 @@ class SegmentResponse(BaseModel):
     start: float
     end: float
     text: str
+    # Roman Urdu for display, null when there is none. Show this first and fall back to text.
+    text_roman: str | None
     language: Literal["ur", "en", "mixed", "unknown"]
     speaker: SpeakerRef
 

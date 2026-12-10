@@ -95,6 +95,8 @@ class World:
         self.sound_offset_sec: float | None = None
         self.sound_offset_calls = 0
         self.transcribed_audio: list[bytes] = []
+        self.romanise_error: Exception | None = None
+        self.romanised: list[list[str]] = []
 
 
 def _entry(label: str, user_id: uuid.UUID | None, start: float, text: str) -> TranscriptEntry:
@@ -143,6 +145,16 @@ def world(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> World:
         return world.sound_offset_sec
 
     monkeypatch.setattr(ml_client, "find_track_offset", fake_find_track_offset)
+
+    def fake_romanise(texts):
+        world.romanised.append(texts)
+
+        if world.romanise_error is not None:
+            raise world.romanise_error
+
+        return [f"roman {text}" for text in texts]
+
+    monkeypatch.setattr(ml_client, "romanise", fake_romanise)
 
     def fake_transcribe_audio(db, workspace_id, audio_bytes, engine, language, participant_ids, settings=None):
         world.transcribe_calls.append(participant_ids)

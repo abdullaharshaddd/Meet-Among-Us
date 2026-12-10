@@ -14,8 +14,8 @@ Whisper kept Urdu script even with a Roman prompt, and Scribe writes Urdu script
 - If the reply is 25% shorter or longer than the input, it is retried and then fails loudly. One bad reply scored 59.6% WER before this check existed.
 - `scripts/transcription_eval.py --roman` scores Roman output the same way the product produces it.
 
-## Proposed, not built: storing it
-`DATA_MODEL.md` has no place for it. Proposal: add `transcript_segments.text_roman` (text, nullable). `text` stays the engine's raw Urdu script; the app shows `text_roman` when set. Summaries keep reading `text`, which is more accurate for a model, unless the team prefers otherwise. Waiting for approval before any migration.
+## Storing it
+`transcript_segments.text_roman` (text, nullable, approved). The transcript step romanises the Urdu and mixed lines in one call after transcription and saves the result. `text` stays the engine's raw Urdu script and is what summaries read. The meeting detail returns both, and the app shows `text_roman` when set. If the call fails the transcript is kept with `text_roman` empty and the app shows the Urdu script, because a display aid should not throw away a paid transcription.
 
 ## Consequences
 - One extra Groq call per meeting. Roman spelling varies ("mein/main"), which puts a floor of a few WER points under any Roman score.

@@ -1917,6 +1917,8 @@ export interface components {
             end: number;
             /** Text */
             text: string;
+            /** Text Roman */
+            text_roman: string | null;
             /**
              * Language
              * @enum {string}

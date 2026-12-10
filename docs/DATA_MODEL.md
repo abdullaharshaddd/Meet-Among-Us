@@ -296,8 +296,9 @@ Never edited after saving. Renames live in `speaker_renames`.
 | `meeting_id` | uuid | FK → meetings, on delete cascade |
 | `position` | int | 1-based turn number. This is the number citations use. Unique with `meeting_id` |
 | `start_sec`, `end_sec` | float | |
-| `text` | text | |
-| `language` | enum | `ur` / `en` / `mixed` / `unknown` (from the script of the text) |
+| `text` | text | exactly what the engine heard. Urdu script for Urdu speech. Summaries read this |
+| `text_roman` | text | nullable. The same words in Roman Urdu (Latin letters), made by transliteration (ADR-0041). Null when the segment is English, or when the transliteration step failed. The app shows this when set and falls back to `text` |
+| `language` | enum | `ur` / `en` / `mixed` / `unknown` (from the script of `text`) |
 | `speaker_kind` | enum | `member` / `unknown` / `unclear` |
 | `speaker_user_id` | uuid | nullable, FK → users, on delete set null. With kind `member` and a null id, the app shows "Former member" |
 | `unknown_number` | int | nullable, set when kind is `unknown` (the N in "Unknown Speaker N") |

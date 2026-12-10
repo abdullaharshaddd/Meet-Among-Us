@@ -30,3 +30,6 @@ Groq stays a weak fallback (42–45%, one unexplained 68.6%). Scribe is 13–17%
 
 The merge does not beat the best single track, so per-segment channel selection is not built.
 A first attempt cut windows at silences and got only 3 windows (speakers talk back to back); it was discarded.
+
+## As seen in the app (after reprocessing the Test meeting)
+Scribe, Manahil's phone as reference, Roman Urdu stored in `text_roman`. Scored on what the app shows (`text_roman`, else `text`): **13.1% WER, 4.9% CER**, 8 of 9 segments romanised. This is inside the noise of the earlier whole-track runs (14.6-17.1%).

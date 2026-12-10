@@ -363,8 +363,8 @@ export default function MeetingDetailScreen() {
               <TranscriptRow
                 timeLabel={clock(segment.start)}
                 speaker={speakerFor(segment)}
-                text={segment.text}
-                language={segment.language === "unknown" ? "mixed" : segment.language}
+                text={segment.text_roman ?? segment.text}
+                language={segment.text_roman ? "en" : segment.language === "unknown" ? "mixed" : segment.language}
                 showSpeaker={index === 0 || speakerFor(meeting.transcript[index - 1]).kind !== speakerFor(segment).kind || segment.speaker.name !== meeting.transcript[index - 1].speaker.name}
                 highlighted={segment.position === highlighted}
                 onRenamePress={() => setRenameNumber(segment.speaker.unknown_number ?? null)}

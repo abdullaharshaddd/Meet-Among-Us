@@ -300,6 +300,7 @@ def build_detail(db: Session, meeting: Meeting, viewer_id: UUID) -> MeetingDetai
                 start=segment.start_sec,
                 end=segment.end_sec,
                 text=segment.text,
+                text_roman=segment.text_roman,
                 language=segment.language.value,
                 speaker=names.segment_speaker(segment),
             )

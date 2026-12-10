@@ -171,15 +171,39 @@ def _transcript_step(db: Session, meeting_id: UUID) -> None:
     if saved_audio is not None:
         saved_audio.duration_sec = duration
 
-    meeting_result_repository.replace_segments(db, meeting_id, _segment_rows(meeting_id, entries))
+    romans = _romanise_entries(entries)
+
+    meeting_result_repository.replace_segments(db, meeting_id, _segment_rows(meeting_id, entries, romans))
     meeting.transcribed_at = _now()
     db.commit()
 
 
-def _segment_rows(meeting_id: UUID, entries: list[TranscriptEntry]) -> list[TranscriptSegment]:
+def _romanise_entries(entries: list[TranscriptEntry]) -> list[str | None]:
+    """Roman Urdu for the Urdu and mixed lines, None for the rest. Only the display text depends on this, so a
+    failure keeps the transcript and leaves text_roman empty. The app then shows the Urdu script."""
+    wanted = [index for index, entry in enumerate(entries) if entry.language in ("ur", "mixed")]
+    romans: list[str | None] = [None] * len(entries)
+
+    if not wanted:
+        return romans
+
+    try:
+        converted = ml_client.romanise([entries[index].text for index in wanted])
+    except AppError as error:
+        logger.warning("Roman Urdu step skipped, the transcript keeps its Urdu script: %s", error)
+
+        return romans
+
+    for index, roman in zip(wanted, converted):
+        romans[index] = roman
+
+    return romans
+
+
+def _segment_rows(meeting_id: UUID, entries: list[TranscriptEntry], romans: list[str | None]) -> list[TranscriptSegment]:
     rows = []
 
-    for position, entry in enumerate(entries, start=1):
+    for position, (entry, roman) in enumerate(zip(entries, romans), start=1):
         unknown_match = UNKNOWN_LABEL.fullmatch(entry.speaker_label)
         unknown_number = None
 
@@ -198,6 +222,7 @@ def _segment_rows(meeting_id: UUID, entries: list[TranscriptEntry]) -> list[Tran
                 start_sec=entry.start,
                 end_sec=entry.end,
                 text=entry.text,
+                text_roman=roman,
                 language=SegmentLanguage(entry.language),
                 speaker_kind=kind,
                 speaker_user_id=entry.user_id,
