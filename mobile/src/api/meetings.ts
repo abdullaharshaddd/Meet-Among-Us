@@ -9,9 +9,15 @@ export type Attendee = components["schemas"]["AttendeeResponse"];
 export type Segment = components["schemas"]["SegmentResponse"];
 export type Citation = components["schemas"]["CitationResponse"];
 export type Task = components["schemas"]["TaskResponse"];
+export type ProcessingStatus = components["schemas"]["MeetingStatusResponse"];
+export type FailedStep = components["schemas"]["FailedStep"];
+export type Alignment = components["schemas"]["AlignmentResponse"];
+export type AlignedTrack = components["schemas"]["AlignedTrackResponse"];
 
 export const meetingsKey = (workspaceId: string | undefined) => ["meetings", "list", workspaceId] as const;
 export const meetingKey = (meetingId: string) => ["meetings", "detail", meetingId] as const;
+export const meetingStatusKey = (meetingId: string) => ["meetings", "status", meetingId] as const;
+export const alignmentKey = (meetingId: string) => ["meetings", "alignment", meetingId] as const;
 export const tasksKey = ["tasks"] as const;
 
 export function useMeetings(workspaceId: string | undefined) {
@@ -34,7 +40,7 @@ export function useMeeting(meetingId: string | undefined) {
     refetchInterval: (query) => {
       const status = query.state.data?.status;
 
-      if (status === "processing" || status === "lobby" || status === "recording" || status === "uploading") return 3_000;
+      if (status === "processing" || status === "ready_for_alignment" || status === "lobby" || status === "recording" || status === "uploading") return 3_000;
       if (status === "waiting_for_audio") return 6_000;
 
       return false;
@@ -114,12 +120,49 @@ export function useRemoveAttendee(meetingId: string) {
   });
 }
 
-export function useRetryMeeting(meetingId: string) {
+function useRefreshAfterProcessingStarts(meetingId: string) {
   const queryClient = useQueryClient();
+
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: meetingKey(meetingId) });
+    void queryClient.invalidateQueries({ queryKey: meetingStatusKey(meetingId) });
+    void queryClient.invalidateQueries({ queryKey: ["meetings", "list"] });
+  };
+}
+
+export function useRetryMeeting(meetingId: string) {
+  const refresh = useRefreshAfterProcessingStarts(meetingId);
 
   return useMutation({
     mutationFn: async () => unwrap(await api.POST("/meetings/{meeting_id}/retry", { params: { path: { meeting_id: meetingId } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: meetingKey(meetingId) }),
+    onSuccess: refresh,
+  });
+}
+
+// Host only. For a meeting whose recordings have all arrived but that has not started processing by itself.
+export function useProcessMeeting(meetingId: string) {
+  const refresh = useRefreshAfterProcessingStarts(meetingId);
+
+  return useMutation({
+    mutationFn: async () => unwrap(await api.POST("/meetings/{meeting_id}/process", { params: { path: { meeting_id: meetingId } } })),
+    onSuccess: refresh,
+  });
+}
+
+// The small poll that says which step is running. It only runs while the meeting is processing.
+export function useMeetingStatus(meetingId: string, isProcessing: boolean) {
+  return useQuery({
+    queryKey: meetingStatusKey(meetingId),
+    enabled: isProcessing,
+    queryFn: async () => unwrap(await api.GET("/meetings/{meeting_id}/status", { params: { path: { meeting_id: meetingId } } })),
+    refetchInterval: (query) => (query.state.data && query.state.data.status !== "processing" ? false : 2_000),
+  });
+}
+
+export function useAlignment(meetingId: string) {
+  return useQuery({
+    queryKey: alignmentKey(meetingId),
+    queryFn: async () => unwrap(await api.GET("/meetings/{meeting_id}/alignment", { params: { path: { meeting_id: meetingId } } })),
   });
 }
 
@@ -170,8 +213,14 @@ export const STATUS_LABEL: Record<MeetingStatus, string> = {
   lobby: "Lobby open",
   recording: "Recording",
   uploading: "Uploading",
-  ready_for_alignment: "Ready for alignment",
+  ready_for_alignment: "Ready to process",
   processing: "Processing",
   done: "Done",
   failed: "Failed",
+};
+
+export const STEP_LABEL: Record<FailedStep, string> = {
+  align: "Aligning",
+  transcript: "Transcribing",
+  summary: "Summarizing",
 };

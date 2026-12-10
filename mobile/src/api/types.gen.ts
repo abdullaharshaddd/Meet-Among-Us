@@ -657,6 +657,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/meetings/{meeting_id}/process": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Process Meeting */
+        post: operations["process_meeting_meetings__meeting_id__process_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/meetings/{meeting_id}/speaker-renames/{unknown_number}": {
         parameters: {
             query?: never;
@@ -877,6 +894,23 @@ export interface paths {
         };
         /** Get Tracks */
         get: operations["get_tracks_meetings__meeting_id__tracks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/meetings/{meeting_id}/alignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Alignment */
+        get: operations["get_alignment_meetings__meeting_id__alignment_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1155,6 +1189,28 @@ export interface components {
             intra_speaker_variance: number | null;
             /** Centroid L2 Norm */
             centroid_l2_norm: number | null;
+        };
+        /** AlignedTrackResponse */
+        AlignedTrackResponse: {
+            /** Name */
+            name: string;
+            /** Device Label */
+            device_label: string | null;
+            /** Is Reference */
+            is_reference: boolean;
+            /** Offset Ms */
+            offset_ms: number | null;
+            /** End Offset Ms */
+            end_offset_ms: number | null;
+            /** Drift Ppm */
+            drift_ppm: number | null;
+        };
+        /** AlignmentResponse */
+        AlignmentResponse: {
+            /** Aligned */
+            aligned: boolean;
+            /** Tracks */
+            tracks: components["schemas"]["AlignedTrackResponse"][];
         };
         /** AttendeeResponse */
         AttendeeResponse: {
@@ -1438,7 +1494,7 @@ export interface components {
          * FailedStep
          * @enum {string}
          */
-        FailedStep: "transcript" | "summary";
+        FailedStep: "align" | "transcript" | "summary";
         /** FinishRequest */
         FinishRequest: {
             /** Total Chunks */
@@ -1655,6 +1711,7 @@ export interface components {
             failed_step: components["schemas"]["FailedStep"] | null;
             /** Failure Reason */
             failure_reason: string | null;
+            current_step: components["schemas"]["FailedStep"] | null;
             /** Audio Uploaded */
             audio_uploaded: boolean;
             /** Consent Ready */
@@ -3655,6 +3712,37 @@ export interface operations {
             };
         };
     };
+    process_meeting_meetings__meeting_id__process_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingStatusResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rename_speaker_meetings__meeting_id__speaker_renames__unknown_number__put: {
         parameters: {
             query?: never;
@@ -4296,6 +4384,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TracksResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_alignment_meetings__meeting_id__alignment_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AlignmentResponse"];
                 };
             };
             /** @description Validation Error */

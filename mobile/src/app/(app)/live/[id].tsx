@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMeeting } from "@/api/meetings";
@@ -38,6 +38,13 @@ function LiveMeetingScreen() {
   const [isRecordingHere, setIsRecordingHere] = useState(false);
 
   const openMeeting = () => router.replace({ pathname: "/(app)/meetings/[id]", params: { id } });
+  const meetingStatus = tracks?.meeting_status;
+  const hasMovedOn = meetingStatus === "processing" || meetingStatus === "done" || meetingStatus === "failed";
+
+  // Once the upload is finished the meeting page is where processing and the result are shown.
+  useEffect(() => {
+    if (hasMovedOn && !isRecordingHere) router.replace({ pathname: "/(app)/meetings/[id]", params: { id } });
+  }, [hasMovedOn, isRecordingHere, router, id]);
 
   if (isError) {
     return (

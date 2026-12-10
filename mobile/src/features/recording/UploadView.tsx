@@ -38,7 +38,7 @@ export function UploadView({ meetingId, title, tracks, onBack, onOpenMeeting }: 
         <Card style={{ gap: space.md }}>
           <Badge label="Ready for alignment" variant="success" />
           <Text variant="callout" tone="secondary">
-            Every recording has arrived. The next step, lining the phones up, comes later.
+            Every recording has arrived. Processing starts by itself, and the meeting page shows each step as it runs.
           </Text>
         </Card>
       );
@@ -117,7 +117,7 @@ export function UploadView({ meetingId, title, tracks, onBack, onOpenMeeting }: 
           />
         )}
 
-        <Button label="Back to the meeting" variant="secondary" onPress={onOpenMeeting} />
+        <Button label={isReady ? "Watch processing" : "Back to the meeting"} variant={isReady ? "primary" : "secondary"} onPress={onOpenMeeting} />
       </ScrollView>
     </Screen>
   );

@@ -8,7 +8,6 @@ import {
   useMeeting,
   useRemoveAttendee,
   useRenameSpeaker,
-  useRetryMeeting,
   useSetTaskDone,
   STATUS_LABEL,
   type Citation,
@@ -36,18 +35,21 @@ import {
   type TranscriptSpeaker,
 } from "@/components/ui";
 import { useEnrollmentGate } from "@/hooks/useEnrollmentGate";
+import { AlignmentTab } from "@/features/meetings/AlignmentTab";
+import { ProcessingCard } from "@/features/meetings/ProcessingCard";
 import { RenameSpeakerSheet, type RenameChoice } from "@/features/meetings/RenameSpeakerSheet";
 import { formatWhen } from "@/lib/format";
 import { useTheme } from "@/theme/ThemeProvider";
 import { layout, radii, space } from "@/theme/tokens";
 
-type TabKey = "summary" | "transcript" | "decisions" | "actions";
+type TabKey = "summary" | "transcript" | "decisions" | "actions" | "alignment";
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "summary", label: "Summary" },
   { key: "transcript", label: "Transcript" },
   { key: "decisions", label: "Decisions" },
   { key: "actions", label: "Action items" },
+  { key: "alignment", label: "Alignment" },
 ];
 
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -84,7 +86,6 @@ export default function MeetingDetailScreen() {
   const { data: workspaceMembers } = useMembers(meeting?.workspace_id);
   const addAttendee = useAddAttendee(id);
   const removeAttendee = useRemoveAttendee(id);
-  const retry = useRetryMeeting(id);
   const renameSpeaker = useRenameSpeaker(id);
   const setTaskDone = useSetTaskDone();
   const startMeeting = useStartMeeting(id);
@@ -233,32 +234,8 @@ export default function MeetingDetailScreen() {
   );
 
   const stateCard = () => {
-    if (meeting.status === "processing") {
-      return (
-        <Card style={{ gap: space.md }}>
-          <Badge label="Processing" variant="warning" />
-          <Text variant="callout" tone="secondary">
-            The recording is being turned into a transcript and summary. This page updates by itself, so you can leave and come back.
-          </Text>
-          <View style={{ gap: space.sm }}>
-            <Skeleton height={space.lg} width="70%" />
-            <Skeleton height={space.lg} />
-          </View>
-        </Card>
-      );
-    }
-
-    if (meeting.status === "failed") {
-      return (
-        <Card style={{ gap: space.md }}>
-          <Badge label="Failed" variant="danger" />
-          <Text variant="callout">{meeting.failure_reason ?? "Something went wrong."}</Text>
-          <Text variant="caption" tone="secondary">
-            What already worked is saved. Retrying only redoes the {meeting.failed_step ?? "failed"} step.
-          </Text>
-          {meeting.is_host && <Button label="Retry" variant="secondary" loading={retry.isPending} onPress={() => retry.mutate(undefined, { onError: (error) => toast.show(error.message) })} />}
-        </Card>
-      );
+    if (meeting.status === "processing" || meeting.status === "failed" || meeting.status === "ready_for_alignment") {
+      return <ProcessingCard meeting={meeting} />;
     }
 
     if (meeting.status === "waiting_for_audio") {
@@ -334,17 +311,6 @@ export default function MeetingDetailScreen() {
       );
     }
 
-    if (meeting.status === "ready_for_alignment") {
-      return (
-        <Card style={{ gap: space.md }}>
-          <Badge label="Ready for alignment" variant="success" />
-          <Text variant="callout" tone="secondary">
-            Every recording has arrived. Lining the phones up and writing the transcript come next.
-          </Text>
-        </Card>
-      );
-    }
-
     return null;
   };
 
@@ -408,6 +374,8 @@ export default function MeetingDetailScreen() {
         </View>
       );
     }
+
+    if (tab === "alignment") return <AlignmentTab meetingId={meeting.id} />;
 
     if (tab === "decisions") {
       if (summary.decisions.length === 0) return <Text variant="callout" tone="secondary">No decisions were stated in this meeting.</Text>;
@@ -473,7 +441,9 @@ export default function MeetingDetailScreen() {
         {meeting.status === "done" && meeting.summary && (
           <>
             <View style={{ paddingHorizontal: layout.screenGutter, paddingTop: space.xl }}>
-              <SegmentedTabs options={TABS} value={tab} onChange={setTab} />
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <SegmentedTabs options={TABS} value={tab} onChange={setTab} />
+              </ScrollView>
             </View>
             <View onLayout={(event) => (contentTop.current = event.nativeEvent.layout.y)} style={{ paddingHorizontal: layout.screenGutter, paddingTop: space.lg }}>
               {renderResult()}
