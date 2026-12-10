@@ -1,10 +1,11 @@
 """Turns a meeting's uploaded audio into a saved transcript, summary, decisions and action items, in the background.
 
-Two steps, each saved as soon as it succeeds:
-  1. transcript: identify the speakers among the attendees, transcribe, save the segments;
-  2. summary: summarize the saved segments, save the summary, decisions and action items.
+Three steps, each saved as soon as it succeeds:
+  1. align: line the phones' recordings up and pick the reference track (only meetings recorded on phones);
+  2. transcript: identify the speakers among the attendees, transcribe, save the segments;
+  3. summary: summarize the saved segments, save the summary, decisions and action items.
 If a step fails the meeting is marked failed with the step and a readable reason. What already succeeded stays,
-and a retry only runs the steps that are still missing. See docs/adr/0030-background-processing.md.
+and a retry only runs the steps that are still missing. See docs/adr/0030-background-processing.md and 0037.
 """
 
 import logging
@@ -16,7 +17,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core import ml_client, storage
+from app.core import ml_client
 from app.core.config import settings
 from app.core.exceptions import (
     AppError,
@@ -36,7 +37,7 @@ from app.models.meeting_result import (
 from app.models.user import User
 from app.repositories import meeting_repository, meeting_result_repository
 from app.schemas.transcript import TranscriptEntry
-from app.services import meeting_view, summary_service, transcript_service
+from app.services import alignment_service, meeting_view, summary_service, transcript_service
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,10 @@ def process(db: Session, meeting_id: UUID) -> None:
         return
 
     try:
-        if meeting.transcribed_at is None:
+        if meeting_view.pending_step(db, meeting) == FailedStep.ALIGN:
+            _guard(FailedStep.ALIGN, lambda: alignment_service.align(db, meeting_id))
+
+        if meeting_repository.get(db, meeting_id).transcribed_at is None:
             _transcript_step(db, meeting_id)
 
         if meeting_repository.get(db, meeting_id).summarized_at is None:
@@ -126,11 +130,16 @@ def _transcript_step(db: Session, meeting_id: UUID) -> None:
     meeting = meeting_repository.get(db, meeting_id)
     audio = meeting_repository.get_audio(db, meeting_id)
 
-    if audio is None or audio.uploaded_at is None:
+    # A single uploaded file wins. Otherwise the reference track's chunks are joined into one recording.
+    if audio is not None and audio.uploaded_at is not None:
+        audio_keys = [audio.audio_key]
+    else:
+        audio_keys = alignment_service.reference_chunk_keys(db, meeting_id)
+
+    if not audio_keys:
         raise StepFailed(FailedStep.TRANSCRIPT, "No audio was uploaded for this meeting.")
 
     workspace_id = meeting.workspace_id
-    audio_key = audio.audio_key
     # Only attendees can be matched. An empty set means nobody can be named, which is different from None.
     attendee_ids = {attendee.user_id for attendee, _ in meeting_repository.list_attendees(db, meeting_id) if attendee.user_id}
 
@@ -138,7 +147,7 @@ def _transcript_step(db: Session, meeting_id: UUID) -> None:
     db.commit()
 
     def work() -> tuple[float, list[TranscriptEntry]]:
-        audio_bytes = storage.get_object_bytes(audio_key)
+        audio_bytes = alignment_service.stitch(audio_keys)
         duration = ml_client.audio_duration_sec(audio_bytes)
 
         if duration > settings.meeting_max_duration_sec:
@@ -157,7 +166,11 @@ def _transcript_step(db: Session, meeting_id: UUID) -> None:
         raise StepFailed(FailedStep.TRANSCRIPT, "No speech was found in the recording.")
 
     meeting = meeting_repository.get(db, meeting_id)
-    meeting_repository.get_audio(db, meeting_id).duration_sec = duration
+    saved_audio = meeting_repository.get_audio(db, meeting_id)
+
+    if saved_audio is not None:
+        saved_audio.duration_sec = duration
+
     meeting_result_repository.replace_segments(db, meeting_id, _segment_rows(meeting_id, entries))
     meeting.transcribed_at = _now()
     db.commit()
@@ -311,7 +324,7 @@ def recover_interrupted(session_factory: SessionFactory) -> int:
 
         for meeting in stuck:
             meeting.status = MeetingStatus.FAILED
-            meeting.failed_step = FailedStep.TRANSCRIPT if meeting.transcribed_at is None else FailedStep.SUMMARY
+            meeting.failed_step = meeting_view.pending_step(db, meeting) or FailedStep.SUMMARY
             meeting.failure_reason = "Processing was interrupted when the server restarted. Press retry."
 
         db.commit()

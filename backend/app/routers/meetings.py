@@ -170,6 +170,24 @@ def retry_processing(
     return meeting_status
 
 
+@router.post(
+    "/meetings/{meeting_id}/process", response_model=MeetingStatusResponse, status_code=status.HTTP_202_ACCEPTED
+)
+def process_meeting(
+    meeting_id: UUID,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    session_factory: SessionFactory = Depends(get_session_factory),
+) -> MeetingStatusResponse:
+    meeting_status, should_start = meeting_service.process_meeting(db, user, meeting_id)
+
+    if should_start:
+        background_tasks.add_task(meeting_processing_service.run, session_factory, meeting_id)
+
+    return meeting_status
+
+
 # --- renaming a speaker ------------------------------------------------------------------------
 
 

@@ -161,11 +161,11 @@ One row per device that joined a meeting. Created when the attendee joins, so it
 | `chirp_start_played_at` | timestamptz | nullable. Host device clock when the start chirp was played. Diagnostics only |
 | `chirp_end_played_at` | timestamptz | nullable. Same, for the end chirp |
 | `started_at_device_clock` | timestamptz | nullable. Device's own clock — unreliable, kept for diagnostics |
-| `chirp_start_offset_ms` | float | nullable, filled by beacon detection |
-| `chirp_end_offset_ms` | float | nullable |
-| `clock_drift_ppm` | float | nullable, derived from the two chirp offsets |
-| `global_offset_ms` | float | nullable, final alignment vs the reference track |
-| `is_reference` | bool | the best-quality track, chosen after alignment |
+| `chirp_start_offset_ms` | float | nullable. The earliest chirp heard in this track: this track's time minus the reference track's time for the same chirp (ADR-0038). Zero for the reference. Null for a one-track meeting or when no chirp was heard |
+| `chirp_end_offset_ms` | float | nullable. The same, for the latest chirp heard, only when it is at least 30 s after the earliest. Otherwise null |
+| `clock_drift_ppm` | float | nullable. How much faster or slower this phone's clock runs than the reference, from the two offsets. Null when there is no second chirp 30 s or more after the first ("not enough signal") |
+| `global_offset_ms` | float | nullable. The shift that lines this track up with the reference. Equal to `chirp_start_offset_ms` today |
+| `is_reference` | bool | the track with the most speech energy, chosen by the align step. It is the track that gets transcribed. A one-track meeting marks its only track |
 | `status` | enum | `joined` / `recording` / `uploading` / `uploaded` / `skipped` / `aligned` / `failed` |
 | `total_chunks` | int | nullable, sent by the phone when it finishes uploading |
 | `chunks_received` | int | |
@@ -228,11 +228,11 @@ Decisions behind this design:
 | `project_id` | uuid | not null. Composite FK `(project_id, workspace_id)` → projects `(id, workspace_id)`, on delete cascade |
 | `title` | text | |
 | `host_user_id` | uuid | FK → users, nullable, on delete set null. Null means the host deleted their account ("Former member") |
-| `status` | enum | `waiting_for_audio` / `lobby` / `recording` / `uploading` / `ready_for_alignment` / `processing` / `done` / `failed`. The four recorder values are approved (ADR-0034), not yet migrated |
+| `status` | enum | `waiting_for_audio` / `lobby` / `recording` / `uploading` / `ready_for_alignment` / `processing` / `done` / `failed`. The last upload moves a meeting from `ready_for_alignment` to `processing` by itself (ADR-0037) |
 | `processing_started_at` | timestamptz | nullable. Lets startup spot a meeting stuck in `processing` after a server restart |
 | `transcribed_at` | timestamptz | nullable. Set when the transcript is saved |
 | `summarized_at` | timestamptz | nullable. Set when the summary is saved |
-| `failed_step` | enum | nullable: `transcript` / `summary`. The step to retry |
+| `failed_step` | enum | nullable: `align` / `transcript` / `summary`. The step to retry (ADR-0037) |
 | `failure_reason` | text | nullable. A readable sentence, never a stack trace or a key |
 | `created_at`, `updated_at` | timestamptz | |
 
@@ -395,7 +395,7 @@ Listed here only so nobody accidentally reuses these names for something else.
 1. A voiceprint belongs to a **user account**, never to a project or a meeting.
 2. Guests never have voiceprints, accounts, or recording tracks.
 3. `audio_chunks.sequence` must be gapless per track (checked against the phone's `total_chunks`) before that track is `uploaded`. A meeting becomes `ready_for_alignment` when every joined, non-skipped track is `uploaded`.
-4. Every meeting has exactly one `is_reference = true` track once alignment runs.
+4. Every meeting has exactly one `is_reference = true` track once the align step has run. A one-track meeting skips the matching and only marks its track, with offsets left null. This is also how the pipeline knows the step is done.
 5. A user can be in many workspaces; a voiceprint is shared across all of them.
 6. Exactly one `workspace_members` row per workspace has `role='owner'`, matching `workspaces.owner_user_id`. Transfer, never delete-and-recreate.
 7. An `invites` row's `accepted_by_user_id` need not match its `email` — whoever holds the token and is signed in can accept it.

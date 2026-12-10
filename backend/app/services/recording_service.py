@@ -23,6 +23,8 @@ from app.models.recording import AudioChunk, BeaconKind, RecordingTrack, TrackSt
 from app.models.user import EnrollmentStatus, User
 from app.repositories import meeting_repository, project_repository, recording_repository
 from app.schemas.recording import (
+    AlignedTrackResponse,
+    AlignmentResponse,
     BeaconRequest,
     BeaconResponse,
     ChunkUploadRequest,
@@ -182,6 +184,27 @@ def skip_participant(db: Session, user: User, meeting_id: UUID, attendee_id: UUI
     db.commit()
 
     return get_tracks(db, user, meeting_id)
+
+
+def get_alignment(db: Session, user: User, meeting_id: UUID) -> AlignmentResponse:
+    meeting = permissions.require_meeting_access(db, meeting_id, user.id)
+    names = {member.id: member.display_name for _, member in meeting_repository.list_attendees(db, meeting.id) if member is not None}
+    tracks = [track for track in recording_repository.list_tracks(db, meeting.id) if track.status != TrackStatus.SKIPPED]
+
+    return AlignmentResponse(
+        aligned=any(track.is_reference for track in tracks),
+        tracks=[
+            AlignedTrackResponse(
+                name=names.get(track.user_id, "Former member"),
+                device_label=track.device_label,
+                is_reference=track.is_reference,
+                offset_ms=track.chirp_start_offset_ms,
+                end_offset_ms=track.chirp_end_offset_ms,
+                drift_ppm=track.clock_drift_ppm,
+            )
+            for track in tracks
+        ],
+    )
 
 
 # --- recording ---------------------------------------------------------------------------------

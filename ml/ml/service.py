@@ -10,11 +10,12 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from typing import Literal
 
+import numpy as np
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from ml import audio, config, embedding, quality, segments, summarizer
+from ml import audio, chirp, config, embedding, quality, segments, summarizer, vad
 from ml.transcription import base as transcription_base
 from ml.transcription import engines, pipeline
 
@@ -60,8 +61,8 @@ class SegmentsResponse(BaseModel):
 
 # Bump when the backend starts to rely on something new. The backend compares this at startup and warns
 # when the ML service it talks to is older than it needs.
-API_VERSION = 2
-CAPABILITIES = ["transcribe_language_auto", "summarize_unnamed_label", "duration"]
+API_VERSION = 3
+CAPABILITIES = ["transcribe_language_auto", "summarize_unnamed_label", "duration", "track_analysis"]
 
 
 @app.get("/version")
@@ -79,6 +80,37 @@ async def duration(request: Request) -> DurationResponse:
     samples, sample_rate = audio.decode(await request.body())
 
     return DurationResponse(duration_sec=samples.shape[0] / sample_rate)
+
+
+class ChirpResponse(BaseModel):
+    time_sec: float
+    strength: float
+
+
+class TrackAnalysisResponse(BaseModel):
+    duration_sec: float
+    chirps: list[ChirpResponse]  # earliest first
+    speech_sec: float
+    # Null when no speech was found. Higher (closer to 0) means the phone heard the room better.
+    speech_rms_dbfs: float | None
+
+
+@app.post("/track-analysis", response_model=TrackAnalysisResponse)
+async def track_analysis(request: Request) -> TrackAnalysisResponse:
+    """What the align step needs from one phone's recording: where the sync chirp was heard, and how loud the speech is."""
+    samples, sample_rate = audio.decode(await request.body())
+    chirps = chirp.find_chirps(samples)
+    quiet_of_chirps = chirp.without_chirps(samples, chirps)
+    speech = vad.detect_speech_intervals(quiet_of_chirps, sample_rate)
+    speech_samples = [quiet_of_chirps[int(start * sample_rate) : int(end * sample_rate)] for start, end in speech]
+    heard = np.concatenate(speech_samples) if speech_samples else np.array([], dtype=np.float32)
+
+    return TrackAnalysisResponse(
+        duration_sec=samples.shape[0] / sample_rate,
+        chirps=[ChirpResponse(time_sec=item.time_sec, strength=item.strength) for item in chirps],
+        speech_sec=sum(end - start for start, end in speech),
+        speech_rms_dbfs=quality.rms_dbfs(heard) if heard.size else None,
+    )
 
 
 @app.get("/health")

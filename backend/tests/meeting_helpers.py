@@ -88,6 +88,10 @@ class World:
         self.summary_error: Exception | None = None
         self.entries: list[TranscriptEntry] = []
         self.owner_name = "Host"
+        # What the ML service reports for each phone's recording, in the order the align step asks. Missing = silence.
+        self.analyses: list[tuple[list[float], float | None]] = []
+        self.analyze_calls = 0
+        self.transcribed_audio: list[bytes] = []
 
 
 def _entry(label: str, user_id: uuid.UUID | None, start: float, text: str) -> TranscriptEntry:
@@ -119,8 +123,20 @@ def world(client: TestClient, db, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(storage, "delete_prefix", lambda prefix: world.deleted_prefixes.append(prefix) or 0)
     monkeypatch.setattr(ml_client, "audio_duration_sec", lambda audio_bytes: world.duration)
 
+    def fake_analyze_track(audio_bytes):
+        chirps, loudness = world.analyses[world.analyze_calls] if world.analyze_calls < len(world.analyses) else ([], -30.0)
+        world.analyze_calls += 1
+
+        # The stubbed chunks are 5 bytes standing for 30 s, so joined chunks that decode "cleanly" have the right length.
+        return ml_client.TrackAnalysis(
+            duration_sec=len(audio_bytes) * 6.0, chirp_times_sec=chirps, speech_sec=10.0, speech_rms_dbfs=loudness
+        )
+
+    monkeypatch.setattr(ml_client, "analyze_track", fake_analyze_track)
+
     def fake_transcribe_audio(db, workspace_id, audio_bytes, engine, language, participant_ids, settings=None):
         world.transcribe_calls.append(participant_ids)
+        world.transcribed_audio.append(audio_bytes)
 
         if world.transcribe_error is not None:
             raise world.transcribe_error

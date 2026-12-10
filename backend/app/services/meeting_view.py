@@ -8,10 +8,17 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models.meeting import ConsentRecord, Meeting, MeetingAttendee, MeetingStatus
+from app.models.meeting import ConsentRecord, FailedStep, Meeting, MeetingAttendee, MeetingStatus
 from app.models.meeting_result import ActionItem, SpeakerKind, SpeakerRename, TranscriptSegment
+from app.models.recording import TrackStatus
 from app.models.user import EnrollmentStatus, User
-from app.repositories import meeting_repository, meeting_result_repository, project_repository, user_repository
+from app.repositories import (
+    meeting_repository,
+    meeting_result_repository,
+    project_repository,
+    recording_repository,
+    user_repository,
+)
 from app.schemas.meeting import (
     ActionItemResponse,
     AttendeeResponse,
@@ -302,17 +309,40 @@ def build_detail(db: Session, meeting: Meeting, viewer_id: UUID) -> MeetingDetai
     )
 
 
+def pending_step(db: Session, meeting: Meeting) -> FailedStep | None:
+    """The first processing step that has not finished. A meeting without phone recordings has no align step."""
+    tracks = [t for t in recording_repository.list_tracks(db, meeting.id) if t.status != TrackStatus.SKIPPED]
+
+    if tracks and not any(track.is_reference for track in tracks):
+        return FailedStep.ALIGN
+
+    if meeting.transcribed_at is None:
+        return FailedStep.TRANSCRIPT
+
+    if meeting.summarized_at is None:
+        return FailedStep.SUMMARY
+
+    return None
+
+
+def has_audio(db: Session, meeting: Meeting) -> bool:
+    audio = meeting_repository.get_audio(db, meeting.id)
+    recorded = any(t.status in (TrackStatus.UPLOADED, TrackStatus.ALIGNED) for t in recording_repository.list_tracks(db, meeting.id))
+
+    return recorded or (audio is not None and audio.uploaded_at is not None)
+
+
 def build_status(db: Session, meeting: Meeting) -> MeetingStatusResponse:
     attendees = meeting_repository.list_attendees(db, meeting.id)
     consents = meeting_repository.list_consents(db, meeting.id)
-    audio = meeting_repository.get_audio(db, meeting.id)
 
     return MeetingStatusResponse(
         id=meeting.id,
         status=meeting.status,
         failed_step=meeting.failed_step,
         failure_reason=meeting.failure_reason,
-        audio_uploaded=audio is not None and audio.uploaded_at is not None,
+        audio_uploaded=has_audio(db, meeting),
+        current_step=pending_step(db, meeting) if meeting.status == MeetingStatus.PROCESSING else None,
         consent_ready=not waiting_for_consent(attendees, consents),
         transcript_ready=meeting.transcribed_at is not None,
         summary_ready=meeting.summarized_at is not None,

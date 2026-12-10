@@ -339,7 +339,8 @@ def test_the_meeting_is_ready_only_when_everyone_has_finished(client: TestClient
     sara_done = _post(client, sara, meeting, "chunks/finish", {"total_chunks": 3})
 
     assert sara_done.json() == {"track_status": "uploaded", "meeting_status": "ready_for_alignment"}
-    assert _status(client, sara, meeting) == "ready_for_alignment"
+    # The last upload starts processing by itself (ADR-0037); the stubbed transcript has no speech, so it fails there.
+    assert _status(client, sara, meeting) == "failed"
 
 
 def test_finishing_twice_is_harmless(client: TestClient, db, world: World) -> None:

@@ -17,6 +17,7 @@ from app.core.exceptions import (
     SummaryRateLimitedError,
     SummaryTooLongError,
     SummaryUnavailableError,
+    TrackAnalysisFailedError,
     TranscriptionFailedError,
     TranscriptionRateLimitedError,
     TranscriptionUnavailableError,
@@ -234,8 +235,40 @@ def summarize(turns: list[dict], engine: str | None) -> MLSummary:
     return MLSummary.model_validate(response.json())
 
 
+@dataclass(frozen=True)
+class TrackAnalysis:
+    duration_sec: float
+    chirp_times_sec: list[float]  # earliest first
+    speech_sec: float
+    speech_rms_dbfs: float | None
+
+
+def analyze_track(audio_bytes: bytes) -> TrackAnalysis:
+    try:
+        response = requests.post(
+            f"{settings.ml_service_url}/track-analysis",
+            data=audio_bytes,
+            headers={"Content-Type": "application/octet-stream"},
+            timeout=600,  # a two hour recording is decoded and scanned for speech on the CPU
+        )
+    except requests.RequestException as exc:
+        raise MLServiceUnavailableError(f"Track analysis service unreachable: {exc}") from exc
+
+    if not response.ok:
+        raise TrackAnalysisFailedError(_error_detail(response))
+
+    body = response.json()
+
+    return TrackAnalysis(
+        duration_sec=body["duration_sec"],
+        chirp_times_sec=[item["time_sec"] for item in body["chirps"]],
+        speech_sec=body["speech_sec"],
+        speech_rms_dbfs=body["speech_rms_dbfs"],
+    )
+
+
 # Bump together with API_VERSION in ml/ml/service.py when the backend starts to need something new.
-REQUIRED_ML_API_VERSION = 2
+REQUIRED_ML_API_VERSION = 3
 
 
 def ml_api_version() -> int | None:

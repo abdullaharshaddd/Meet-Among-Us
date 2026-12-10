@@ -82,6 +82,8 @@ class MeetingStatusResponse(BaseModel):
     status: MeetingStatus
     failed_step: FailedStep | None
     failure_reason: str | None
+    # While processing: the step running now (align, transcript or summary). Null otherwise.
+    current_step: FailedStep | None
     audio_uploaded: bool
     consent_ready: bool
     transcript_ready: bool

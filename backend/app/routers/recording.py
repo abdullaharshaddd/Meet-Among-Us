@@ -1,12 +1,13 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, BackgroundTasks, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.db import get_db
 from app.core.deps import get_current_user
 from app.models.user import User
 from app.schemas.recording import (
+    AlignmentResponse,
     BeaconRequest,
     BeaconResponse,
     ChunkUploadRequest,
@@ -18,9 +19,19 @@ from app.schemas.recording import (
     TrackResponse,
     TracksResponse,
 )
-from app.services import recording_service
+from app.routers.meetings import get_session_factory
+from app.services import meeting_processing_service, meeting_service, recording_service
+from app.services.meeting_processing_service import SessionFactory
 
 router = APIRouter(tags=["recording"])
+
+
+def _start_processing_if_ready(
+    meeting_id: UUID, background_tasks: BackgroundTasks, db: Session, session_factory: SessionFactory
+) -> None:
+    """The last upload step starts processing by itself (ADR-0037)."""
+    if meeting_service.start_processing_if_ready(db, meeting_id):
+        background_tasks.add_task(meeting_processing_service.run, session_factory, meeting_id)
 
 
 # --- lobby and recording -----------------------------------------------------------------------
@@ -50,11 +61,26 @@ def get_tracks(
     return recording_service.get_tracks(db, user, meeting_id)
 
 
+@router.get("/meetings/{meeting_id}/alignment", response_model=AlignmentResponse)
+def get_alignment(
+    meeting_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> AlignmentResponse:
+    return recording_service.get_alignment(db, user, meeting_id)
+
+
 @router.post("/meetings/{meeting_id}/attendees/{attendee_id}/skip-recording", response_model=TracksResponse)
 def skip_participant(
-    meeting_id: UUID, attendee_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    meeting_id: UUID,
+    attendee_id: UUID,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    session_factory: SessionFactory = Depends(get_session_factory),
 ) -> TracksResponse:
-    return recording_service.skip_participant(db, user, meeting_id, attendee_id)
+    tracks = recording_service.skip_participant(db, user, meeting_id, attendee_id)
+    _start_processing_if_ready(meeting_id, background_tasks, db, session_factory)
+
+    return tracks
 
 
 @router.post("/meetings/{meeting_id}/begin-recording", response_model=TracksResponse)
@@ -86,9 +112,16 @@ def play_beacon(
 
 @router.post("/meetings/{meeting_id}/end", response_model=TracksResponse)
 def end_meeting(
-    meeting_id: UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    meeting_id: UUID,
+    background_tasks: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    session_factory: SessionFactory = Depends(get_session_factory),
 ) -> TracksResponse:
-    return recording_service.end_meeting(db, user, meeting_id)
+    tracks = recording_service.end_meeting(db, user, meeting_id)
+    _start_processing_if_ready(meeting_id, background_tasks, db, session_factory)
+
+    return tracks
 
 
 # --- uploading chunks --------------------------------------------------------------------------
@@ -109,10 +142,15 @@ def request_chunk_upload(
 def finish_upload(
     meeting_id: UUID,
     payload: FinishRequest,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    session_factory: SessionFactory = Depends(get_session_factory),
 ) -> FinishResponse:
-    return recording_service.finish_upload(db, user, meeting_id, payload.total_chunks)
+    finished = recording_service.finish_upload(db, user, meeting_id, payload.total_chunks)
+    _start_processing_if_ready(meeting_id, background_tasks, db, session_factory)
+
+    return finished
 
 
 @router.post("/meetings/{meeting_id}/chunks/{sequence}/confirm", response_model=TrackResponse)

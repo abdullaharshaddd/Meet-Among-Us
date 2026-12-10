@@ -102,6 +102,12 @@ class TranscriptionFailedError(AppError):
     status_code = 502
 
 
+class TrackAnalysisFailedError(AppError):
+    """The ML service could not read one phone's recording, so its tracks could not be lined up."""
+
+    status_code = 502
+
+
 class SummaryUnavailableError(AppError):
     """The summarizer can't be used right now, for example its API key isn't set.
     The message names what to fix."""

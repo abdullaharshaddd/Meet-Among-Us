@@ -164,7 +164,7 @@ Plain-English definitions, added the first time each term is used in code.
 - **Attendee** — one person listed on one meeting: a workspace member, a named guest, or a former member.
 - **Consent record** — one attendee's saved answer to "may this meeting be recorded", with the wording they saw.
 - **Meeting status** — where a meeting is: waiting for audio, processing, done, or failed.
-- **Failed step** — which of the two processing steps (transcript or summary) stopped, so a retry only redoes what is missing.
+- **Failed step** — which of the three processing steps (align, transcript or summary) stopped, so a retry only redoes what is missing.
 - **Split-then-merge** — summarizing a long transcript in parts and joining the results, with the line numbers kept so every citation still points at the right line.
 - **Speaker rename** — telling the app that "Unknown Speaker 2" is really a named attendee or guest; it changes how that voice is shown in the meeting and nothing else.
 - **Former member** — what a deleted account's name becomes in meetings that stay.
@@ -186,3 +186,7 @@ Plain-English definitions, added the first time each term is used in code.
 - **Project** — a group of meetings inside a workspace, with its own list of members; people who are not in it cannot see it.
 - **Project lead** — a project member who can add and remove the other members of that project.
 - **Composite foreign key** — a link between tables that matches on two columns together, so the database itself refuses rows that point at the wrong workspace.
+- **Reference track** — the one phone recording that gets transcribed (the one with the most speech energy); every other phone's recording is lined up against it.
+- **Clock drift** — how much faster or slower one phone's clock runs than another's, in parts per million; two chirps far apart in time are needed to see it.
+- **Align step** — the first processing step: find the chirp in each phone's recording, pick the reference track and save how far each recording is shifted from it.
+- **Speech energy** — how loud the speech parts of a recording are, used to pick the phone that heard the room best.

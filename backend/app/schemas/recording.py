@@ -80,3 +80,21 @@ class FinishRequest(BaseModel):
 class FinishResponse(BaseModel):
     track_status: TrackStatus
     meeting_status: MeetingStatus
+
+
+class AlignedTrackResponse(BaseModel):
+    name: str
+    device_label: str | None
+    is_reference: bool
+    # This track's time minus the reference's, for the same chirp. Null when no chirp was heard or there is nothing
+    # to compare with (a one-track meeting).
+    offset_ms: float | None
+    end_offset_ms: float | None
+    # Null means "not enough signal": no second chirp at least 30 s after the first.
+    drift_ppm: float | None
+
+
+class AlignmentResponse(BaseModel):
+    # False until the align step has run.
+    aligned: bool
+    tracks: list[AlignedTrackResponse]

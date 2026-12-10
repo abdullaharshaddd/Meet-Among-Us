@@ -18,6 +18,7 @@ from app.core.exceptions import (
     CannotConsentForError,
     CannotRemoveHostError,
     ConsentMissingError,
+    WrongMeetingStateError,
     DuplicateAttendeeError,
     InvalidAttendeeError,
     MeetingBusyError,
@@ -374,9 +375,7 @@ def retry_processing(db: Session, user: User, meeting_id: UUID) -> tuple[Meeting
     if meeting.status != MeetingStatus.FAILED:
         raise NothingToRetryError("Only a meeting that failed can be retried.")
 
-    audio = meeting_repository.get_audio(db, meeting.id)
-
-    if audio is None or audio.uploaded_at is None:
+    if not meeting_view.has_audio(db, meeting):
         raise AudioNotUploadedError("There is no uploaded audio to process.")
 
     require_consent(db, meeting)
@@ -384,6 +383,54 @@ def retry_processing(db: Session, user: User, meeting_id: UUID) -> tuple[Meeting
     db.commit()
 
     return meeting_view.build_status(db, meeting), True
+
+
+def process_meeting(db: Session, user: User, meeting_id: UUID) -> tuple[MeetingStatusResponse, bool]:
+    """The host starts processing a meeting whose recordings have all arrived but that has not started by itself,
+    for example one recorded before processing was automatic. A failed meeting does the same as retry."""
+    permissions.require_meeting_host(db, meeting_id, user.id)
+    meeting = meeting_repository.get_for_update(db, meeting_id)
+
+    if meeting.status in (MeetingStatus.PROCESSING, MeetingStatus.DONE):
+        return meeting_view.build_status(db, meeting), False
+
+    if meeting.status == MeetingStatus.FAILED:
+        db.rollback()
+
+        return retry_processing(db, user, meeting_id)
+
+    if meeting.status != MeetingStatus.READY_FOR_ALIGNMENT:
+        raise WrongMeetingStateError("Processing starts once every recording has been uploaded.")
+
+    require_consent(db, meeting)
+    _start_processing(meeting)
+    db.commit()
+
+    return meeting_view.build_status(db, meeting), True
+
+
+def start_processing_if_ready(db: Session, meeting_id: UUID) -> bool:
+    """Called after an upload step that may have been the last one. Returns True when processing was just started
+    and the caller should schedule it. Missing consent only leaves the meeting waiting, so it never breaks the
+    upload call that triggered this."""
+    meeting = meeting_repository.get_for_update(db, meeting_id)
+
+    if meeting.status != MeetingStatus.READY_FOR_ALIGNMENT:
+        db.rollback()
+
+        return False
+
+    try:
+        require_consent(db, meeting)
+    except ConsentMissingError:
+        db.rollback()
+
+        return False
+
+    _start_processing(meeting)
+    db.commit()
+
+    return True
 
 
 def _start_processing(meeting: Meeting) -> None:

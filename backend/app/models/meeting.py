@@ -37,6 +37,7 @@ class MeetingStatus(str, enum.Enum):
 
 
 class FailedStep(str, enum.Enum):
+    ALIGN = "align"
     TRANSCRIPT = "transcript"
     SUMMARY = "summary"
 

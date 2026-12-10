@@ -57,6 +57,16 @@ def get_chunk(db: Session, track_id: UUID, sequence: int) -> AudioChunk | None:
     ).scalar_one_or_none()
 
 
+def list_uploaded_chunks(db: Session, track_id: UUID) -> list[AudioChunk]:
+    return list(
+        db.scalars(
+            select(AudioChunk)
+            .where(AudioChunk.track_id == track_id, AudioChunk.uploaded_at.is_not(None))
+            .order_by(AudioChunk.sequence)
+        )
+    )
+
+
 def uploaded_sequences(db: Session, track_id: UUID) -> set[int]:
     rows = db.scalars(
         select(AudioChunk.sequence).where(AudioChunk.track_id == track_id, AudioChunk.uploaded_at.is_not(None))
